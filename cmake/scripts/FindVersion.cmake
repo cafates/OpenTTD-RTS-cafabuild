@@ -68,7 +68,9 @@ if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     string(REGEX REPLACE ".*/" "" BRANCH "${BRANCH}")
 
     # Get the tag
-    execute_process(COMMAND ${GIT_EXECUTABLE} name-rev --name-only --tags --no-undefined HEAD
+    # OpenTTD RTS: only our own "rts-*" tags count as releases, so a build of the fork
+    # never claims to be a vanilla OpenTTD release (e.g. "16.0") on the network.
+    execute_process(COMMAND ${GIT_EXECUTABLE} name-rev --name-only --tags --refs=rts-* --no-undefined HEAD
                     OUTPUT_VARIABLE TAG
                     OUTPUT_STRIP_TRAILING_WHITESPACE
                     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -96,7 +98,8 @@ if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
             set(REV_ISSTABLETAG 0)
         endif()
     else()
-        set(REV_VERSION "${REV_ISODATE}-${BRANCH}${HASHPREFIX}${SHORTHASH}")
+        # OpenTTD RTS: "rts-" prefix marks fork builds; the git hash keeps them apart from vanilla OpenTTD.
+        set(REV_VERSION "rts-${REV_ISODATE}-${BRANCH}${HASHPREFIX}${SHORTHASH}")
         set(REV_ISTAG 0)
         set(REV_ISSTABLETAG 0)
     endif()

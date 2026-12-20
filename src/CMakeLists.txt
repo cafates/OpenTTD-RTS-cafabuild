@@ -20,6 +20,7 @@ add_subdirectory(network)
 add_subdirectory(newgrf)
 add_subdirectory(os)
 add_subdirectory(pathfinder)
+add_subdirectory(rts) # OpenTTD RTS
 add_subdirectory(saveload)
 add_subdirectory(sound)
 add_subdirectory(spriteloader)

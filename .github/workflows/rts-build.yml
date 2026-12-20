@@ -1,0 +1,276 @@
+# OpenTTD RTS: simplified build for the fork (replaces the upstream OpenTTD workflows).
+#
+# - Every push to any branch builds a Windows zip and a Linux tarball.
+#   They show up under "Artifacts" on the run page (downloading them needs a GitHub login).
+# - A push to master also replaces the public "latest-build" release, so friends
+#   can download the game without a GitHub account:
+#   https://github.com/<owner>/<repo>/releases/latest
+
+name: Build
+
+on:
+  push:
+    branches:
+    - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup vcpkg
+      shell: bash
+      run: |
+        mkdir -p "${RUNNER_TEMP}/vcpkg-cache"
+        echo "VCPKG_BINARY_SOURCES=clear;files,${RUNNER_TEMP}\\vcpkg-cache,readwrite" >> "${GITHUB_ENV}"
+        git clone https://github.com/microsoft/vcpkg "${RUNNER_TEMP}/vcpkg"
+        "${RUNNER_TEMP}/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+
+    - name: Restore vcpkg cache
+      id: vcpkg-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-cache
+        key: vcpkg-windows-x64-none
+        restore-keys: vcpkg-windows-x64-
+
+    - name: Configure developer command prompt
+      uses: step-security/msvc-dev-cmd@v1
+      with:
+        arch: x64
+
+    - name: Build
+      shell: bash
+      run: |
+        echo "::group::CMake"
+        cmake -S . -B build \
+          -GNinja \
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static \
+          -DCMAKE_TOOLCHAIN_FILE="${RUNNER_TEMP}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          # EOF
+        echo "::endgroup::"
+
+        echo "::group::Build"
+        cmake --build build --target openttd
+        echo "::endgroup::"
+
+    - name: Compute vcpkg cache key
+      if: always()
+      shell: bash
+      run: |
+        KEY="vcpkg-windows-x64-$(cd "${RUNNER_TEMP}/vcpkg-cache" && find . -type f | sort | sha256sum | cut -c1-16)"
+        echo "VCPKG_CACHE_KEY=${KEY}" >> "${GITHUB_ENV}"
+
+    - name: Save vcpkg cache
+      if: always() && env.VCPKG_CACHE_KEY != steps.vcpkg-cache.outputs.cache-matched-key
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-cache
+        key: ${{ env.VCPKG_CACHE_KEY }}
+
+    - name: Create zip
+      shell: bash
+      run: |
+        cd build
+        cpack
+        rm -f bundles/*.sha256
+        ls -la bundles
+        echo "BUNDLE=$(ls bundles/*.zip)" >> "${GITHUB_ENV}"
+
+    - name: Store zip
+      uses: actions/upload-artifact@v7
+      with:
+        path: build/${{ env.BUNDLE }}
+        archive: false
+        if-no-files-found: error
+
+  linux:
+    name: Linux (x64, generic)
+    runs-on: ubuntu-latest
+    container:
+      # Same base as the official OpenTTD Linux release: glibc 2.28 (2018),
+      # so the build runs on practically any current Linux distribution.
+      image: quay.io/pypa/manylinux_2_28_x86_64
+
+    env:
+      VCPKG_BINARY_SOURCES: clear;files,/vcpkg-cache,readwrite
+
+    steps:
+    - name: Install dependencies
+      run: |
+        echo "::group::Install system dependencies"
+        # perl-IPC-Cmd, wget, unzip and zip are needed to run vcpkg.
+        # autoconf-archive is needed to build ICU.
+        # perl-Time-Piece is needed to build OpenSSL.
+        yum install -y \
+          autoconf-archive \
+          git \
+          perl-IPC-Cmd \
+          perl-Time-Piece \
+          unzip \
+          wget \
+          zip \
+          # EOF
+
+        # aclocal looks first in /usr/local/share/aclocal, and only if that does not
+        # exist in /usr/share/aclocal. Both have files we need.
+        cp /usr/share/aclocal/* /usr/local/share/aclocal/
+        echo "::endgroup::"
+
+        echo "::group::Install audio and video headers"
+        # Only used so that SDL from vcpkg gets sound and video support;
+        # these libraries are loaded from the user's system at runtime.
+        yum install -y \
+          alsa-lib-devel \
+          pulseaudio-libs-devel \
+          pipewire-devel \
+          libX11-devel \
+          libXcursor-devel \
+          libXext-devel \
+          libXfixes-devel \
+          libXi-devel \
+          libxkbcommon-devel \
+          libXrandr-devel \
+          libXScrnSaver-devel \
+          mesa-libEGL-devel \
+          mesa-libGL-devel \
+          mesa-libGLES-devel \
+          wayland-devel \
+          wayland-protocols-devel \
+          # EOF
+        echo "::endgroup::"
+
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup vcpkg
+      run: |
+        # The checkout belongs to another user than the container's root;
+        # without this, git refuses to work and the build loses its version string.
+        git config --global --add safe.directory '*'
+
+        mkdir -p /vcpkg-cache
+        git clone https://github.com/microsoft/vcpkg /vcpkg
+        /vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+    - name: Restore vcpkg cache
+      id: vcpkg-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: /vcpkg-cache
+        key: vcpkg-linux-x64-none
+        restore-keys: vcpkg-linux-x64-
+
+    - name: Build
+      run: |
+        echo "::group::CMake"
+        cmake -S . -B build \
+          -DCMAKE_TOOLCHAIN_FILE=/vcpkg/scripts/buildsystems/vcpkg.cmake \
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DOPTION_PACKAGE_DEPENDENCIES=ON \
+          # EOF
+        echo "::endgroup::"
+
+        echo "::group::Build"
+        echo "Running on $(nproc) cores"
+        cmake --build build -j $(nproc) --target openttd
+        echo "::endgroup::"
+
+    - name: Compute vcpkg cache key
+      if: always()
+      run: |
+        KEY="vcpkg-linux-x64-$(cd /vcpkg-cache && find . -type f | sort | sha256sum | cut -c1-16)"
+        echo "VCPKG_CACHE_KEY=${KEY}" >> "${GITHUB_ENV}"
+
+    - name: Save vcpkg cache
+      if: always() && env.VCPKG_CACHE_KEY != steps.vcpkg-cache.outputs.cache-matched-key
+      uses: actions/cache/save@v6
+      with:
+        path: /vcpkg-cache
+        key: ${{ env.VCPKG_CACHE_KEY }}
+
+    - name: Check the game starts
+      run: |
+        ./build/openttd -h | head -n 3
+
+    - name: Create tarball
+      run: |
+        cd build
+        cpack
+        rm -f bundles/*.sha256
+        ls -la bundles
+        echo "BUNDLE=$(ls bundles/*.tar.xz)" >> "${GITHUB_ENV}"
+
+    - name: Store tarball
+      uses: actions/upload-artifact@v7
+      with:
+        path: build/${{ env.BUNDLE }}
+        archive: false
+        if-no-files-found: error
+
+  publish:
+    name: Publish latest build
+    needs:
+    - windows
+    - linux
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download builds
+      uses: actions/download-artifact@v8
+      with:
+        path: dist
+        merge-multiple: true
+        skip-decompress: true
+
+    - name: Replace the "latest-build" release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        ls -la dist
+        WINDOWS_ZIP=$(cd dist && ls *-windows-*.zip)
+        LINUX_TAR=$(cd dist && ls *-linux-*.tar.xz)
+        VERSION=${WINDOWS_ZIP#openttd-}
+        VERSION=${VERSION%-windows-*}
+
+        cat > notes.md <<NOTES
+        Свежая сборка ветки master.
+
+        * Версия: \`${VERSION}\`
+        * Коммит: ${GITHUB_SHA}
+
+        **Windows:** скачай \`${WINDOWS_ZIP}\`, распакуй в любую папку и запусти \`openttd.exe\`.
+        **Linux:** скачай \`${LINUX_TAR}\`, распакуй (\`tar -xf ${LINUX_TAR}\`) и запусти \`./openttd\` из распакованной папки.
+
+        При первом запуске игра предложит скачать базовую графику (OpenGFX): нажми «Да».
+        Для игры по сети у всех должна быть одна и та же сборка. Проверить: открой консоль (клавиша \`~\` или \`Ё\`) и набери \`rts_version\`.
+        NOTES
+        sed -i 's/^        //' notes.md
+
+        gh release delete latest-build --cleanup-tag --yes || true
+        sleep 5
+        gh release create latest-build \
+          "dist/${WINDOWS_ZIP}" \
+          "dist/${LINUX_TAR}" \
+          --target "${GITHUB_SHA}" \
+          --title "Свежая сборка ${VERSION}" \
+          --notes-file notes.md \
+          --latest
