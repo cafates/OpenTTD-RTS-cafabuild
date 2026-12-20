@@ -25,6 +25,8 @@
 
 #include "table/sprites.h"
 
+#include "rts/rts_sprites.h"
+
 #include "safeguards.h"
 
 #include "table/landscape_sprite.h"
@@ -196,6 +198,9 @@ static void LoadSpriteTables()
 		);
 	}
 
+	/* OpenTTD RTS: sprites of the units. */
+	LoadGrfFile(std::string{RTS_GRF_FILENAME}, SPR_RTS_BASE, false);
+
 	/* Initialize the unicode to sprite mapping table */
 	InitializeUnicodeGlyphMap();
 
@@ -214,9 +219,10 @@ static void LoadSpriteTables()
 
 	LoadNewGRF(SPR_NEWGRFS_BASE, 2);
 
-	uint total_extra_graphics = SPR_NEWGRFS_BASE - SPR_OPENTTD_BASE;
+	/* OpenTTD RTS: the sprites of rts.grf are not part of the extra graphics, so stop at SPR_RTS_BASE. */
+	uint total_extra_graphics = SPR_RTS_BASE - SPR_OPENTTD_BASE;
 	Debug(Facility::Sprite, Severity::Info, "Checking sprites from fallback grf");
-	_missing_extra_graphics = GetSpriteCountForFile(default_filename, SPR_OPENTTD_BASE, SPR_NEWGRFS_BASE);
+	_missing_extra_graphics = GetSpriteCountForFile(default_filename, SPR_OPENTTD_BASE, SPR_RTS_BASE);
 	Debug(Facility::Sprite, Severity::Error, "{} extra sprites, {} from baseset, {} from fallback", total_extra_graphics, total_extra_graphics - _missing_extra_graphics, _missing_extra_graphics);
 
 	/* The original baseset extra graphics intentionally make use of the fallback graphics.

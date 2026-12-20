@@ -76,6 +76,7 @@
 #include "window_func.h"
 
 #include "linkgraph/linkgraphschedule.h"
+#include "rts/rts_unit.h"
 
 #include <system_error>
 
@@ -1252,6 +1253,7 @@ void StateGameLoop()
 		TimerManager<TimerGameTick>::Elapsed(1);
 		RunTileLoop();
 		CallVehicleTicks();
+		RtsGameTick(); // OpenTTD RTS: move the units.
 		CallLandscapeTick();
 		BasePersistentStorageArray::SwitchMode(PSM_LEAVE_GAMELOOP);
 

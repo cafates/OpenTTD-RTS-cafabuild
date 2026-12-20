@@ -68,6 +68,8 @@
 
 #include <signal.h>
 
+#include "../rts/rts_unit.h"
+
 #include "table/strings.h"
 
 #include "../safeguards.h"
@@ -3438,6 +3440,9 @@ bool AfterLoadGame()
 	ResetSignalHandlers();
 
 	AfterLoadLinkGraphs();
+
+	/* OpenTTD RTS: check the units and rebuild their caches. */
+	RtsAfterLoad();
 
 	CheckGroundVehiclesAtCorrectZ();
 

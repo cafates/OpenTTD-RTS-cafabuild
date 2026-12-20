@@ -1,0 +1,42 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file rts_gui.h Drawing of the RTS units and their mouse controls.
+ *
+ * Everything here is local to one player (selection, drag box) and never changes
+ * the game state directly: orders are sent as commands.
+ */
+
+#ifndef RTS_GUI_H
+#define RTS_GUI_H
+
+#include "rts_type.h"
+#include "../gfx_type.h"
+#include "../viewport_type.h"
+#include "../window_type.h"
+
+struct Window;
+
+/* Selection. */
+void RtsDeselectSquad(SquadID squad_id);
+bool RtsIsSquadSelected(SquadID squad_id);
+void RtsOnSquadOrderChanged(const Squad *sq);
+
+/* Hooks in viewport.cpp. */
+void RtsViewportAddUnits(const DrawPixelInfo *dpi);
+void RtsViewportDrawOverlay(const Viewport &vp);
+bool RtsHandleViewportClick(const Viewport &vp, int x, int y);
+void RtsViewportClickNotHandled(const Viewport &vp, int x, int y);
+
+/* Hooks in window.cpp. */
+EventState RtsHandleMouseLoop();
+void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
+
+TileIndex RtsGetMainViewportCentreTile();
+
+#endif /* RTS_GUI_H */

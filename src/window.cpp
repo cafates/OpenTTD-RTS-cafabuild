@@ -42,6 +42,7 @@
 #include "timer/timer_window.h"
 
 #include "widgets/osk_widget.h"
+#include "rts/rts_gui.h"
 
 #include "table/strings.h"
 
@@ -2896,6 +2897,7 @@ static void MouseLoop(MouseClick click, int mousewheel)
 	HandlePlacePresize();
 	UpdateTileSelection();
 
+	if (RtsHandleMouseLoop()       == EventState::Handled) return; // OpenTTD RTS: selection box, move orders.
 	if (VpHandlePlaceSizingDrag()  == EventState::Handled) return;
 	if (HandleMouseDragDrop()      == EventState::Handled) return;
 	if (HandleWindowDragging()     == EventState::Handled) return;
@@ -2950,6 +2952,7 @@ static void MouseLoop(MouseClick click, int mousewheel)
 				break;
 
 			case MouseClick::Right:
+				RtsOnViewportRightClick(w, *vp, x, y); // OpenTTD RTS: may become a move order.
 				if (!w->flags.Test(WindowFlag::DisableVpScroll) &&
 						_settings_client.gui.scroll_mode != ViewportScrollMode::MapLMB) {
 					_scrolling_viewport = true;

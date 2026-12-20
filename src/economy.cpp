@@ -60,6 +60,8 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 
+#include "rts/rts_unit.h"
+
 #include "table/strings.h"
 #include "table/pricebase.h"
 
@@ -363,6 +365,8 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 			}
 		}
 	}
+
+	RtsChangeOwnership(old_owner, new_owner); // OpenTTD RTS: units of the company.
 	if (new_owner == INVALID_OWNER) RebuildSubsidisedSourceAndDestinationCache();
 
 	/* Take care of rating and transport rights in towns */

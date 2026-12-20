@@ -100,6 +100,8 @@
 #include "table/strings.h"
 #include "table/string_colours.h"
 
+#include "rts/rts_gui.h"
+
 #include "safeguards.h"
 
 Point _tile_fract_coords;
@@ -1833,6 +1835,7 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 
 	ViewportAddLandscape();
 	ViewportAddVehicles(&_vd.dpi);
+	RtsViewportAddUnits(&_vd.dpi); // OpenTTD RTS
 
 	ViewportAddKdtreeSigns(&_vd.dpi);
 
@@ -1870,6 +1873,11 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 		dp.top = UnScaleByZoom(_vd.dpi.top, zoom);
 		ViewportDrawStrings(zoom, &_vd.string_sprites_to_draw);
 	}
+
+	/* OpenTTD RTS: selection box, in screen coordinates. */
+	dp.left = x;
+	dp.top = y;
+	RtsViewportDrawOverlay(vp);
 
 	_vd.string_sprites_to_draw.clear();
 	_vd.tile_sprites_to_draw.clear();
@@ -2509,6 +2517,7 @@ bool HandleViewportClicked(const Viewport &vp, int x, int y)
 		return true;
 	}
 
+	if (RtsHandleViewportClick(vp, x, y)) return true; // OpenTTD RTS: select units.
 	if (CheckClickOnViewportSign(vp, x, y)) return true;
 	bool result = CheckClickOnLandscape(vp, x, y);
 
@@ -2524,6 +2533,7 @@ bool HandleViewportClicked(const Viewport &vp, int x, int y)
 		}
 		return true;
 	}
+	if (!result) RtsViewportClickNotHandled(vp, x, y); // OpenTTD RTS: start of a selection box.
 	return result;
 }
 

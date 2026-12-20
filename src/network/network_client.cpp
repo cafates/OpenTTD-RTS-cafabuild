@@ -32,6 +32,7 @@
 #include "../core/backup_type.hpp"
 #include "../thread.h"
 #include "../social_integration.h"
+#include "../rts/rts_unit.h"
 
 #include "table/strings.h"
 
@@ -231,10 +232,11 @@ void ClientNetworkGameSocketHandler::ClientError(NetworkRecvStatus res)
 	/* Check if we are in sync! */
 	if (_sync_frame != 0) {
 		if (_sync_frame == _frame_counter) {
+			/* OpenTTD RTS: the server mixes the checksum of the units into the first seed. */
 #ifdef NETWORK_SEND_DOUBLE_SEED
-			if (_sync_seed_1 != _random.state[0] || _sync_seed_2 != _random.state[1]) {
+			if (_sync_seed_1 != (_random.state[0] ^ RtsSyncChecksum()) || _sync_seed_2 != _random.state[1]) {
 #else
-			if (_sync_seed_1 != _random.state[0]) {
+			if (_sync_seed_1 != (_random.state[0] ^ RtsSyncChecksum())) {
 #endif
 				ShowNetworkError(STR_NETWORK_ERROR_DESYNC);
 				Debug(Facility::Desync, Severity::Error, "sync_err: {:08x}; {:02x}", TimerGameEconomy::date, TimerGameEconomy::date_fract);

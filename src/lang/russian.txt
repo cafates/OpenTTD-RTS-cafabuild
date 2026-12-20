@@ -6332,3 +6332,10 @@ STR_BADGE_CONFIG_FILTERS                                        :{WHITE}Филь
 STR_BADGE_CONFIG_PREVIEW                                        :Предпросмотр
 STR_BADGE_CONFIG_NAME                                           :Название
 STR_BADGE_FILTER_ANY_LABEL                                      :Любой {STRING}
+
+# OpenTTD RTS: units
+STR_ERROR_RTS_CAN_T_SPAWN_SQUAD                                 :Не удалось создать отряд здесь...
+STR_ERROR_RTS_CAN_T_MOVE_SQUAD                                  :Не удалось отправить отряд туда...
+STR_ERROR_RTS_CAN_T_REMOVE_SQUAD                                :Не удалось убрать отряд...
+STR_ERROR_RTS_CAN_T_WALK_HERE                                   :здесь бойцы не пройдут
+STR_ERROR_RTS_TOO_MANY_UNITS                                    :слишком много бойцов в игре
