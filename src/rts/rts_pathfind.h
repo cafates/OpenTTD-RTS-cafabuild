@@ -1,0 +1,33 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/** @file rts_pathfind.h Walking costs of tiles and the path finder of the RTS units. */
+
+#ifndef RTS_PATHFIND_H
+#define RTS_PATHFIND_H
+
+#include "../tile_type.h"
+
+/** Walking cost of a normal grass tile. Costs are relative to this. */
+static constexpr uint RTS_COST_NORMAL = 4;
+
+uint RtsTileMoveCost(TileIndex tile);
+int RtsWalkSpeed(TileIndex tile);
+TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
+std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to);
+
+/**
+ * Can units walk on this tile?
+ * @param tile The tile.
+ * @return \c true if walkable.
+ */
+inline bool RtsIsTileWalkable(TileIndex tile)
+{
+	return RtsTileMoveCost(tile) != 0;
+}
+
+#endif /* RTS_PATHFIND_H */

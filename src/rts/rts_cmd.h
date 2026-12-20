@@ -1,0 +1,29 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file rts_cmd.h Commands of the RTS units.
+ *
+ * Every change to squads and soldiers that a player asks for goes through these
+ * commands, so it is sent to the server and executed on all clients in the same tick.
+ */
+
+#ifndef RTS_CMD_H
+#define RTS_CMD_H
+
+#include "../command_type.h"
+#include "rts_type.h"
+
+CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers);
+CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest);
+CommandCost CmdRtsRemoveSquad(DoCommandFlags flags, SquadID squad_id);
+
+DEF_CMD_TRAIT(Commands::RtsSpawnSquad, CmdRtsSpawnSquad, {}, CommandType::VehicleConstruction)
+DEF_CMD_TRAIT(Commands::RtsMoveSquad, CmdRtsMoveSquad, {}, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsRemoveSquad, CmdRtsRemoveSquad, {}, CommandType::VehicleConstruction)
+
+#endif /* RTS_CMD_H */

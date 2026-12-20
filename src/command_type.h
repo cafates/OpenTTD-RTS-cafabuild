@@ -380,6 +380,11 @@ enum class Commands : uint8_t {
 	UpdateLeagueTableElementScore, ///< update the score of a league table element
 	RemoveLeagueTableElement, ///< remove a league table element
 
+	/* OpenTTD RTS commands, see src/rts/rts_cmd.h. */
+	RtsSpawnSquad, ///< spawn a squad of soldiers (test cheat)
+	RtsMoveSquad, ///< order a squad to walk somewhere
+	RtsRemoveSquad, ///< remove a squad
+
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };
 

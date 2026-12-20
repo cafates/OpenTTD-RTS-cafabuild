@@ -6071,3 +6071,10 @@ STR_BADGE_CONFIG_FILTERS                                        :{WHITE}Badge Fi
 STR_BADGE_CONFIG_PREVIEW                                        :Preview Image
 STR_BADGE_CONFIG_NAME                                           :Name
 STR_BADGE_FILTER_ANY_LABEL                                      :Any {STRING}
+
+# OpenTTD RTS: units
+STR_ERROR_RTS_CAN_T_SPAWN_SQUAD                                 :Can't spawn a squad here...
+STR_ERROR_RTS_CAN_T_MOVE_SQUAD                                  :Can't send the squad there...
+STR_ERROR_RTS_CAN_T_REMOVE_SQUAD                                :Can't remove the squad...
+STR_ERROR_RTS_CAN_T_WALK_HERE                                   :soldiers can't walk here
+STR_ERROR_RTS_TOO_MANY_UNITS                                    :too many units in the game

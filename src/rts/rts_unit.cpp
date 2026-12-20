@@ -1,0 +1,459 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/**
+ * @file rts_unit.cpp Squads and soldiers: the RTS units walking on the map.
+ *
+ * Movement model: the squad has an anchor point (the centre of its formation) that
+ * walks along the path found by the path finder. Every soldier walks to its own
+ * spot in the formation around the anchor. The formation turns with the squad.
+ *
+ * All of this runs in the game loop on every client, so only integer maths is used,
+ * and squads and soldiers are always processed in pool order.
+ */
+
+#include "../stdafx.h"
+#include "../core/pool_func.hpp"
+#include "../company_base.h"
+#include "../direction_func.h"
+#include "../landscape.h"
+#include "../map_func.h"
+#include "../viewport_func.h"
+#include "../zoom_func.h"
+#include "rts_unit.h"
+#include "rts_pathfind.h"
+#include "rts_gui.h"
+
+#include "../safeguards.h"
+
+/** Size of a world pixel in viewport coordinates, as a signed number. */
+static constexpr int RTS_ZB = static_cast<int>(ZOOM_BASE);
+
+SquadPool _squad_pool("Squad");
+INSTANTIATE_POOL_METHODS(Squad)
+
+SoldierPool _soldier_pool("Soldier");
+INSTANTIATE_POOL_METHODS(Soldier)
+
+/** Distance between soldiers in the formation, in RTS units (4.5 world pixels). */
+static constexpr int RTS_FORMATION_SPACING = 72;
+/** Number of soldiers in a row of the formation. */
+static constexpr uint RTS_FORMATION_COLUMNS = 3;
+/** Soldiers walk this much faster than their squad, so they can catch up. */
+static constexpr int RTS_SOLDIER_CATCH_UP_SPEED = 3;
+/** Maximum number of paths planned in one tick, to keep the game loop fast. */
+static constexpr uint RTS_PATHS_PER_TICK = 4;
+/** How many path tiles ahead the squad looks to decide which way the formation faces. */
+static constexpr uint RTS_FACING_LOOKAHEAD = 3;
+
+/** Paths that may still be planned in the current tick. */
+static uint _rts_path_budget = 0;
+
+/**
+ * Integer square root of a 64 bit number (rounded down).
+ * @param num The number.
+ * @return The square root.
+ */
+static uint64_t RtsIntSqrt(uint64_t num)
+{
+	uint64_t res = 0;
+	uint64_t bit = 1ULL << 62;
+	while (bit > num) bit >>= 2;
+	while (bit != 0) {
+		if (num >= res + bit) {
+			num -= res + bit;
+			res = (res >> 1) + bit;
+		} else {
+			res >>= 1;
+		}
+		bit >>= 2;
+	}
+	return res;
+}
+
+/**
+ * Turn a movement vector into one of the 8 directions.
+ * @param dx Movement along X.
+ * @param dy Movement along Y.
+ * @return The direction, or Direction::Invalid for a zero vector.
+ */
+static Direction RtsVectorToDirection(int64_t dx, int64_t dy)
+{
+	/* A component counts if it is at least ~40% of the other one (tan 22.5 degrees). */
+	int sx = (std::abs(dx) * 5 > std::abs(dy) * 2) ? (dx > 0 ? 1 : -1) : 0;
+	int sy = (std::abs(dy) * 5 > std::abs(dx) * 2) ? (dy > 0 ? 1 : -1) : 0;
+	static const Direction table[3][3] = {
+		/* sx = -1 */ { Direction::N, Direction::NE, Direction::E },
+		/* sx =  0 */ { Direction::NW, Direction::Invalid, Direction::SE },
+		/* sx = +1 */ { Direction::W, Direction::SW, Direction::S },
+	};
+	return table[sx + 1][sy + 1];
+}
+
+/**
+ * Unit vector of a direction, scaled by 256.
+ * @param dir The direction.
+ * @return The vector.
+ */
+static Point RtsDirectionVector(Direction dir)
+{
+	TileIndexDiffC diff = TileIndexDiffCByDir(dir);
+	int scale = (diff.x != 0 && diff.y != 0) ? 181 : 256; // 181/256 ~ 1/sqrt(2)
+	return { diff.x * scale, diff.y * scale };
+}
+
+/**
+ * Tile below a position in RTS units, clamped to the map.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @return The tile.
+ */
+static TileIndex RtsTileAt(int32_t x, int32_t y)
+{
+	int tx = Clamp(x / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxX()));
+	int ty = Clamp(y / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxY()));
+	return TileXY(tx, ty);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Soldier                                                                                          */
+/* ---------------------------------------------------------------------------------------------- */
+
+Soldier::~Soldier()
+{
+	if (CleaningPool()) return;
+	this->MarkDirty();
+}
+
+/** @return The tile the soldier stands on. */
+TileIndex Soldier::GetTile() const
+{
+	return RtsTileAt(this->x, this->y);
+}
+
+/**
+ * Walk towards a point.
+ * @param tx Target X in RTS units.
+ * @param ty Target Y in RTS units.
+ * @param speed Maximum distance to walk, in RTS units.
+ */
+void Soldier::Step(int32_t tx, int32_t ty, int speed)
+{
+	int64_t dx = tx - this->x;
+	int64_t dy = ty - this->y;
+	if (dx == 0 && dy == 0) {
+		this->moving = false;
+		return;
+	}
+
+	int64_t dist = std::max<int64_t>(1, RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
+	int32_t nx, ny;
+	if (dist <= speed) {
+		nx = tx;
+		ny = ty;
+	} else {
+		nx = this->x + static_cast<int32_t>(dx * speed / dist);
+		ny = this->y + static_cast<int32_t>(dy * speed / dist);
+	}
+
+	/* Do not walk into houses and other obstacles on the way to the spot. */
+	TileIndex cur_tile = this->GetTile();
+	TileIndex new_tile = RtsTileAt(nx, ny);
+	if (new_tile != cur_tile && !RtsIsTileWalkable(new_tile) && RtsIsTileWalkable(cur_tile)) {
+		this->moving = false;
+		return;
+	}
+
+	this->x = nx;
+	this->y = ny;
+	if (dist >= 4) {
+		Direction dir = RtsVectorToDirection(dx, dy);
+		if (dir != Direction::Invalid) this->direction = dir;
+	}
+	this->moving = true;
+	this->anim++;
+}
+
+/** Recompute the drawing cache (height and screen box) and redraw the soldier if it changed. */
+void Soldier::UpdateDrawCache()
+{
+	int wx = Clamp(this->WorldX(), 0, static_cast<int>(Map::MaxX() * TILE_SIZE));
+	int wy = Clamp(this->WorldY(), 0, static_cast<int>(Map::MaxY() * TILE_SIZE));
+	this->z = GetSlopePixelZ(wx, wy);
+
+	Point pt = RemapCoords(wx, wy, this->z);
+	/* Generous box around the sprite: soldier, selection ring below the feet. */
+	Rect r;
+	r.left = pt.x - 8 * RTS_ZB;
+	r.right = pt.x + 8 * RTS_ZB;
+	r.top = pt.y - 15 * RTS_ZB;
+	r.bottom = pt.y + 5 * RTS_ZB;
+
+	if (r.left != this->coord.left || r.top != this->coord.top) {
+		this->MarkDirty();
+		this->coord = r;
+		this->MarkDirty();
+	} else if (this->moving) {
+		/* Same place, but the animation frame may have changed. */
+		this->MarkDirty();
+	}
+}
+
+/** Redraw the soldier on all viewports. */
+void Soldier::MarkDirty() const
+{
+	if (this->coord.left > this->coord.right) return;
+	MarkAllViewportsDirty(this->coord.left, this->coord.top, this->coord.right, this->coord.bottom);
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Squad                                                                                            */
+/* ---------------------------------------------------------------------------------------------- */
+
+Squad::~Squad()
+{
+	RtsDeselectSquad(this->index);
+	if (CleaningPool()) return;
+
+	for (SoldierID id : this->soldiers) {
+		delete Soldier::GetIfValid(id);
+	}
+}
+
+/** @return The tile with the centre of the formation. */
+TileIndex Squad::GetTile() const
+{
+	return RtsTileAt(this->x, this->y);
+}
+
+/**
+ * Where a soldier should stand in the formation, around the squad's anchor.
+ * Formation: rows of three across the walking direction, centred on the anchor.
+ * @param slot The soldier's place in the formation.
+ * @return Position in RTS units.
+ */
+Point Squad::GetFormationSpot(uint slot) const
+{
+	uint count = static_cast<uint>(this->soldiers.size());
+	if (count <= 1) return { this->x, this->y };
+
+	uint rows = (count + RTS_FORMATION_COLUMNS - 1) / RTS_FORMATION_COLUMNS;
+	uint row = slot / RTS_FORMATION_COLUMNS;
+	uint col = slot % RTS_FORMATION_COLUMNS;
+	uint in_row = std::min(RTS_FORMATION_COLUMNS, count - row * RTS_FORMATION_COLUMNS);
+
+	/* Offsets in half spacings, so odd rows can be centred without fractions. */
+	int side = 2 * static_cast<int>(col) - static_cast<int>(in_row - 1);
+	int back = 2 * static_cast<int>(row) - static_cast<int>(rows - 1);
+
+	Point fwd = RtsDirectionVector(this->facing);
+	Point right = RtsDirectionVector(ChangeDir(this->facing, DirDiff::Right90));
+
+	int64_t ox = (static_cast<int64_t>(side) * right.x - static_cast<int64_t>(back) * fwd.x) * RTS_FORMATION_SPACING / 512;
+	int64_t oy = (static_cast<int64_t>(side) * right.y - static_cast<int64_t>(back) * fwd.y) * RTS_FORMATION_SPACING / 512;
+	return { this->x + static_cast<int32_t>(ox), this->y + static_cast<int32_t>(oy) };
+}
+
+/** Plan a path to the destination. */
+void Squad::PlanPath()
+{
+	TileIndex from = this->GetTile();
+	TileIndex goal = RtsNearestWalkableTile(this->dest, 3);
+	if (goal == INVALID_TILE) goal = this->dest;
+
+	this->path = RtsFindPath(from, goal);
+	if (this->path.empty()) this->path.push_back(from); // Already there: just line up on the tile centre.
+	this->path_pos = 0;
+	this->state = SquadState::Moving;
+}
+
+/** Walk the anchor along the path. */
+void Squad::Advance()
+{
+	int remaining = RtsWalkSpeed(this->GetTile());
+
+	while (remaining > 0 && this->path_pos < this->path.size()) {
+		TileIndex next = this->path[this->path_pos];
+		if (next != this->GetTile() && !RtsIsTileWalkable(next)) {
+			/* Something was built on our way. */
+			this->state = SquadState::NeedPath;
+			return;
+		}
+
+		int32_t tx = TileX(next) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+		int32_t ty = TileY(next) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+
+		/* Face a point a few tiles ahead, so the formation does not wobble on zigzag paths. */
+		uint look = std::min<uint>(this->path_pos + RTS_FACING_LOOKAHEAD, static_cast<uint>(this->path.size()) - 1);
+		int64_t lx = TileX(this->path[look]) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2 - this->x;
+		int64_t ly = TileY(this->path[look]) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2 - this->y;
+		if (std::abs(lx) + std::abs(ly) >= RTS_TILE_UNITS / 2) {
+			Direction dir = RtsVectorToDirection(lx, ly);
+			if (dir != Direction::Invalid) this->facing = dir;
+		}
+
+		int64_t dx = tx - this->x;
+		int64_t dy = ty - this->y;
+		int64_t dist = RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy));
+		if (dist <= remaining) {
+			this->x = tx;
+			this->y = ty;
+			remaining -= static_cast<int>(dist);
+			this->path_pos++;
+		} else {
+			this->x += static_cast<int32_t>(dx * remaining / dist);
+			this->y += static_cast<int32_t>(dy * remaining / dist);
+			remaining = 0;
+		}
+	}
+
+	if (this->path_pos >= this->path.size()) {
+		/* Arrived. */
+		RtsOnSquadOrderChanged(this);
+		this->state = SquadState::Idle;
+		this->path.clear();
+		this->path_pos = 0;
+		this->dest = INVALID_TILE;
+	}
+}
+
+/** Run one game tick of the squad and its soldiers. */
+void Squad::Tick()
+{
+	if (this->state == SquadState::NeedPath && _rts_path_budget > 0) {
+		_rts_path_budget--;
+		this->PlanPath();
+	}
+
+	int squad_speed = 0;
+	if (this->state == SquadState::Moving) {
+		squad_speed = RtsWalkSpeed(this->GetTile());
+		this->Advance();
+	}
+
+	for (SoldierID id : this->soldiers) {
+		Soldier *s = Soldier::Get(id);
+		Point spot = this->GetFormationSpot(s->slot);
+		if (!RtsIsTileWalkable(RtsTileAt(spot.x, spot.y))) spot = { this->x, this->y };
+
+		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
+		s->Step(spot.x, spot.y, speed);
+		if (!s->moving && this->state == SquadState::Idle) s->direction = this->facing;
+		s->UpdateDrawCache();
+	}
+}
+
+/** Redraw all soldiers of the squad. */
+void Squad::MarkDirty() const
+{
+	for (SoldierID id : this->soldiers) {
+		Soldier::Get(id)->MarkDirty();
+	}
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Game loop hooks                                                                                  */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** Run one game tick of all RTS units. Called from StateGameLoop() on every client. */
+void RtsGameTick()
+{
+	_rts_path_budget = RTS_PATHS_PER_TICK;
+	for (Squad *sq : Squad::Iterate()) {
+		sq->Tick();
+	}
+}
+
+/**
+ * Checksum of the simulation state of all RTS units.
+ * It is mixed into the network sync check, so a client whose units went out of sync
+ * gets a desync error instead of silently seeing a different game.
+ * @return The checksum, 0 when there are no units.
+ */
+uint32_t RtsSyncChecksum()
+{
+	if (Squad::GetNumItems() == 0) return 0;
+
+	uint32_t hash = 2166136261U; // FNV-1a
+	auto mix = [&hash](uint32_t v) {
+		for (int i = 0; i < 4; i++) {
+			hash ^= (v >> (i * 8)) & 0xFF;
+			hash *= 16777619U;
+		}
+	};
+
+	for (const Squad *sq : Squad::Iterate()) {
+		mix(sq->index.base());
+		mix(sq->owner.base());
+		mix(to_underlying(sq->state));
+		mix(to_underlying(sq->facing));
+		mix(static_cast<uint32_t>(sq->x));
+		mix(static_cast<uint32_t>(sq->y));
+		mix(sq->dest.base());
+		mix(sq->path_pos);
+		mix(static_cast<uint32_t>(sq->path.size()));
+		mix(static_cast<uint32_t>(sq->soldiers.size()));
+	}
+	for (const Soldier *s : Soldier::Iterate()) {
+		mix(s->index.base());
+		mix(s->squad.base());
+		mix(s->slot);
+		mix(to_underlying(s->direction));
+		mix(static_cast<uint32_t>(s->x));
+		mix(static_cast<uint32_t>(s->y));
+	}
+	return hash;
+}
+
+/**
+ * A company is removed or bought: its units are removed or change owner.
+ * @param old_owner The company that goes away.
+ * @param new_owner The company that takes over, or INVALID_OWNER to remove the units.
+ */
+void RtsChangeOwnership(CompanyID old_owner, CompanyID new_owner)
+{
+	for (Squad *sq : Squad::Iterate()) {
+		if (sq->owner != old_owner) continue;
+		if (new_owner == INVALID_OWNER) {
+			RtsOnSquadOrderChanged(sq);
+			delete sq;
+		} else {
+			sq->owner = new_owner;
+			sq->MarkDirty();
+		}
+	}
+}
+
+/** Rebuild the caches of the units after loading a game (or joining a network game). */
+void RtsAfterLoad()
+{
+	/* Remove units that refer to things that do not exist (damaged savegame). */
+	for (Squad *sq : Squad::Iterate()) {
+		if (!Company::IsValidID(sq->owner)) delete sq;
+	}
+	for (Soldier *s : Soldier::Iterate()) {
+		if (!Squad::IsValidID(s->squad)) delete s;
+	}
+	for (Squad *sq : Squad::Iterate()) {
+		std::erase_if(sq->soldiers, [sq](SoldierID id) { return !Soldier::IsValidID(id) || Soldier::Get(id)->squad != sq->index; });
+		if (sq->soldiers.empty()) {
+			delete sq;
+			continue;
+		}
+		if (sq->path_pos > sq->path.size()) sq->path_pos = static_cast<uint16_t>(sq->path.size());
+	}
+
+	for (Soldier *s : Soldier::Iterate()) {
+		s->coord = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
+		s->UpdateDrawCache();
+	}
+
+	/* Conversions of older RTS savegame data would go above, depending on _rts_savegame_version.
+	 * Reset it, so a following load of a savegame without RTS data sees 0. */
+	extern uint16_t _rts_savegame_version;
+	_rts_savegame_version = 0;
+}

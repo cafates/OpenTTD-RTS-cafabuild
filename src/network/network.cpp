@@ -38,6 +38,8 @@
 #	include "../fileio_func.h"
 #	include "../core/string_consumer.hpp"
 #endif
+#include "../rts/rts_unit.h"
+
 #include <charconv>
 
 #include "table/strings.h"
@@ -1288,7 +1290,7 @@ void NetworkGameLoop()
 		/* Then we make the frame */
 		StateGameLoop();
 
-		_sync_seed_1 = _random.state[0];
+		_sync_seed_1 = _random.state[0] ^ RtsSyncChecksum(); // OpenTTD RTS: units must be in sync too.
 #ifdef NETWORK_SEND_DOUBLE_SEED
 		_sync_seed_2 = _random.state[1];
 #endif
