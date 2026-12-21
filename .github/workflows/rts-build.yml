@@ -5,6 +5,13 @@
 # - A push to master also replaces the public "latest-build" release, so friends
 #   can download the game without a GitHub account:
 #   https://github.com/<owner>/<repo>/releases/latest
+#
+# Build speed:
+# - ccache keeps the compiled object files between runs (via actions/cache), so a push
+#   only recompiles the files it changed. A new branch starts from master's cache.
+# - CI builds are compiled without debug info. The packages never shipped it anyway
+#   (the Linux binary is stripped, the Windows zip has no .pdb), and MSVC objects with
+#   /Zi debug info cannot be cached by ccache.
 
 name: Build
 
@@ -21,6 +28,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CCACHE_VERSION: 4.14.4
+  # Needed to cache files that use precompiled headers, see "Precompiled headers" in the ccache manual.
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+  CCACHE_MAXSIZE: 2G
+
 jobs:
   windows:
     name: Windows (x64)
@@ -29,6 +42,24 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
+
+    - name: Setup ccache
+      shell: bash
+      run: |
+        cd "${RUNNER_TEMP}"
+        curl -sSfL -o ccache.zip "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-windows-x86_64.zip"
+        echo "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e  ccache.zip" | sha256sum -c -
+        7z x -bd -y ccache.zip > /dev/null
+        TEMP_DIR="$(cygpath -m "${RUNNER_TEMP}")"
+        echo "CCACHE_EXE=${TEMP_DIR}/ccache-${CCACHE_VERSION}-windows-x86_64/ccache.exe" >> "${GITHUB_ENV}"
+        echo "CCACHE_DIR=${TEMP_DIR}/ccache" >> "${GITHUB_ENV}"
+
+    - name: Restore ccache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ccache-windows-x64-
 
     - name: Setup vcpkg
       shell: bash
@@ -54,18 +85,41 @@ jobs:
     - name: Build
       shell: bash
       run: |
+        BUILD_START=$(date +%s)
+        "${CCACHE_EXE}" --zero-stats > /dev/null
+
         echo "::group::CMake"
+        # The RelWithDebInfo flags are CMake's defaults without /Zi (no debug info, see the top of this file).
+        # MSVC also takes "-" instead of "/", which keeps Git Bash from turning the flags into paths.
         cmake -S . -B build \
           -GNinja \
           -DVCPKG_TARGET_TRIPLET=x64-windows-static \
           -DCMAKE_TOOLCHAIN_FILE="${RUNNER_TEMP}/vcpkg/scripts/buildsystems/vcpkg.cmake" \
           -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -Ob1 -DNDEBUG" \
+          -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -Ob1 -DNDEBUG" \
+          -DCMAKE_C_COMPILER_LAUNCHER="${CCACHE_EXE}" \
+          -DCMAKE_CXX_COMPILER_LAUNCHER="${CCACHE_EXE}" \
           # EOF
         echo "::endgroup::"
 
         echo "::group::Build"
         cmake --build build --target openttd
         echo "::endgroup::"
+
+        echo "::group::ccache"
+        "${CCACHE_EXE}" --show-stats --verbose
+        # Keep only what this build used, so the saved cache stays the size of one build.
+        "${CCACHE_EXE}" --evict-older-than "$(( $(date +%s) - BUILD_START + 60 ))s"
+        "${CCACHE_EXE}" --show-stats
+        echo "::endgroup::"
+
+    - name: Save ccache
+      if: ${{ !cancelled() }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ccache-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Compute vcpkg cache key
       if: always()
@@ -107,6 +161,7 @@ jobs:
 
     env:
       VCPKG_BINARY_SOURCES: clear;files,/vcpkg-cache,readwrite
+      CCACHE_DIR: /ccache
 
     steps:
     - name: Install dependencies
@@ -156,6 +211,22 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
 
+    - name: Setup ccache
+      run: |
+        cd /tmp
+        curl -sSfL -o ccache.tar.gz "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/ccache-${CCACHE_VERSION}-linux-x86_64-musl-static.tar.gz"
+        echo "0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2  ccache.tar.gz" | sha256sum -c -
+        tar -xzf ccache.tar.gz
+        cp "ccache-${CCACHE_VERSION}-linux-x86_64-musl-static/ccache" /usr/local/bin/ccache
+        ccache --version | head -n 1
+
+    - name: Restore ccache
+      uses: actions/cache/restore@v6
+      with:
+        path: /ccache
+        key: ccache-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ccache-linux-x64-
+
     - name: Setup vcpkg
       run: |
         # The checkout belongs to another user than the container's root;
@@ -176,10 +247,20 @@ jobs:
 
     - name: Build
       run: |
+        BUILD_START=$(date +%s)
+        ccache --zero-stats > /dev/null
+
         echo "::group::CMake"
+        # The RelWithDebInfo flags are CMake's defaults without -g (no debug info, see the top of this file).
+        # CMAKE_SKIP_INSTALL_ALL_DEPENDENCY: cpack should not build the unit tests, we only package the game.
         cmake -S . -B build \
           -DCMAKE_TOOLCHAIN_FILE=/vcpkg/scripts/buildsystems/vcpkg.cmake \
           -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" \
+          -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON \
           -DOPTION_PACKAGE_DEPENDENCIES=ON \
           # EOF
         echo "::endgroup::"
@@ -188,6 +269,20 @@ jobs:
         echo "Running on $(nproc) cores"
         cmake --build build -j $(nproc) --target openttd
         echo "::endgroup::"
+
+        echo "::group::ccache"
+        ccache --show-stats --verbose
+        # Keep only what this build used, so the saved cache stays the size of one build.
+        ccache --evict-older-than "$(( $(date +%s) - BUILD_START + 60 ))s"
+        ccache --show-stats
+        echo "::endgroup::"
+
+    - name: Save ccache
+      if: ${{ !cancelled() }}
+      uses: actions/cache/save@v6
+      with:
+        path: /ccache
+        key: ccache-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Compute vcpkg cache key
       if: always()
@@ -209,7 +304,8 @@ jobs:
     - name: Create tarball
       run: |
         cd build
-        cpack
+        # CPACK_THREADS=0: compress with all cores.
+        cpack -D CPACK_THREADS=0
         rm -f bundles/*.sha256
         ls -la bundles
         echo "BUNDLE=$(ls bundles/*.tar.xz)" >> "${GITHUB_ENV}"
