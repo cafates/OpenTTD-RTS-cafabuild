@@ -6342,3 +6342,6 @@ STR_ERROR_RTS_TOO_MANY_UNITS                                    :слишком 
 STR_ERROR_RTS_CAN_T_ATTACK                                      :Не удалось атаковать...
 STR_ERROR_RTS_NOT_AN_ENEMY                                      :это не враг
 STR_NEWS_RTS_VEHICLE_DESTROYED                                  :{BIG_FONT}{BLACK}Транспорт уничтожен обстрелом!{}{COMMA} человек{P "" а ""} погиб{P "" ло ло}!
+STR_ERROR_RTS_CAN_T_DIG                                         :Не удалось вырыть окоп...
+STR_ERROR_RTS_CAN_T_DIG_HERE                                    :копать можно только на открытой земле или среди деревьев
+STR_ERROR_RTS_ALREADY_TRENCH                                    :здесь уже есть окоп

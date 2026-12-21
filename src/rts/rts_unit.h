@@ -38,6 +38,9 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	uint16_t cooldown = 0; ///< Ticks until the soldier may shoot again.
 	SoldierID target = SoldierID::Invalid(); ///< The enemy soldier this soldier shoots at.
 	bool moving = false; ///< Did the soldier move in this tick? Set before it shoots, so it is never read stale.
+	bool has_post = false; ///< Does the soldier have a post of his own (see Squad::ChoosePosts())? Only used while the squad stands.
+	int32_t post_x = 0; ///< X of the post in RTS units.
+	int32_t post_y = 0; ///< Y of the post in RTS units.
 
 	/* Drawing cache: not saved, not part of the simulation. */
 	int32_t z = 0; ///< Height of the ground below the soldier, in whole world pixels (for sorting against other sprites).
@@ -45,6 +48,7 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	uint8_t anim = 0; ///< Walk animation counter.
 	uint8_t fire_anim = 0; ///< Ticks left to show the shooting pose.
 	Direction aim_dir = Direction::S; ///< Direction of the last shot, for the shooting pose.
+	bool digging = false; ///< Did the soldier dig in this tick? For the digging pose.
 	Rect coord{INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN}; ///< Bounding box on screen (viewport coordinates), for redrawing and clicks.
 
 	Soldier(SoldierID index) : SoldierPool::PoolItem<&_soldier_pool>(index) {}
@@ -82,6 +86,9 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	std::vector<SoldierID> soldiers{}; ///< The soldiers, in formation order.
 	SquadID target = SquadID::Invalid(); ///< The enemy squad the squad was ordered to attack.
 	SquadID enemy = SquadID::Invalid(); ///< The enemy squad it fights now: the target, or the nearest enemy in range.
+	bool need_posts = false; ///< The soldiers need new posts (see ChoosePosts()) as soon as possible.
+	std::vector<TileIndex> dig_tiles{}; ///< Tiles of the trench the squad was ordered to dig; empty when it does not dig.
+	Direction dig_facing = Direction::NE; ///< Where the squad looked when it was ordered to dig; the trench runs across it.
 
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
@@ -91,9 +98,12 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	TileIndex GetTile() const;
 	Point GetFormationSpot(uint slot) const;
 	Point GetWalkableFormationSpot(uint slot) const;
+	Point GetSoldierSpot(const Soldier *s) const;
 	bool IsInFiringLine() const;
+	void GetThreatPoint(int32_t &tx, int32_t &ty) const;
 	void Tick();
 	void Stop();
+	void ClearPosts();
 	void MarkDirty() const;
 
 private:
@@ -102,6 +112,9 @@ private:
 	void UpdateFacing();
 	void UpdateEnemy();
 	void FollowTarget();
+	void ChoosePosts();
+	void DigTick();
+	Point GetDigSpot(uint slot) const;
 };
 
 /**
@@ -119,6 +132,8 @@ inline bool RtsAreEnemies(Owner a, Owner b)
 int64_t RtsDistanceSquared(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 uint64_t RtsIntSqrt(uint64_t num);
 Direction RtsVectorToDirection(int64_t dx, int64_t dy);
+Point RtsDirectionVector(Direction dir);
+bool RtsIsStraightWalkable(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 TileIndex RtsTileAt(int32_t x, int32_t y);
 int32_t RtsGroundHeight(int32_t x, int32_t y);
 Point RtsToScreen(int32_t x, int32_t y, int32_t height);

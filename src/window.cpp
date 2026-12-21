@@ -2726,6 +2726,8 @@ void HandleKeypress(uint keycode, char32_t key)
 		if (w->OnKeyPress(key, keycode) == EventState::Handled) return;
 	}
 
+	if (RtsHandleKeypress(keycode) == EventState::Handled) return; // OpenTTD RTS: orders for the selected squads.
+
 	HandleGlobalHotkeys(key, keycode);
 }
 

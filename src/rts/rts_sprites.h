@@ -39,6 +39,8 @@ static constexpr uint RTS_BLOOD_SPURT_FRAMES = 2;
 static constexpr uint RTS_DUST_FRAMES = 3;
 /** Number of frames of a spark. */
 static constexpr uint RTS_SPARK_FRAMES = 2;
+/** Number of frames per direction of a digging soldier. */
+static constexpr uint RTS_DIGGER_FRAMES = 2;
 
 /**
  * First soldier sprite (sprite 0 of rts.grf is the sprite count).
@@ -61,7 +63,13 @@ static constexpr SpriteID SPR_RTS_DUST = SPR_RTS_BLOOD_SPURT + RTS_BLOOD_SPURT_F
 static constexpr SpriteID SPR_RTS_SPARK = SPR_RTS_DUST + RTS_DUST_FRAMES;
 /** Marker above the squad that the selected squads attack. */
 static constexpr SpriteID SPR_RTS_ATTACK_MARKER = SPR_RTS_SPARK + RTS_SPARK_FRAMES;
+/** Digging soldier. Add direction * RTS_DIGGER_FRAMES + frame. */
+static constexpr SpriteID SPR_RTS_DIGGER = SPR_RTS_ATTACK_MARKER + 1;
+/** Pit of a trench; several are drawn along the trench line. */
+static constexpr SpriteID SPR_RTS_TRENCH_PIT = SPR_RTS_DIGGER + 8 * RTS_DIGGER_FRAMES;
+/** Earth drawn in front of a soldier standing in a trench. */
+static constexpr SpriteID SPR_RTS_TRENCH_PARAPET = SPR_RTS_TRENCH_PIT + 1;
 
-static_assert(SPR_RTS_ATTACK_MARKER < SPR_RTS_BASE + RTS_SPRITE_COUNT);
+static_assert(SPR_RTS_TRENCH_PARAPET < SPR_RTS_BASE + RTS_SPRITE_COUNT);
 
 #endif /* RTS_SPRITES_H */
