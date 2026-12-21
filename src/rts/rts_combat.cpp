@@ -13,7 +13,8 @@
  *  - the bullet leaves with a random sideways error, larger for worse weapons and when walking;
  *  - the bullet flies in a straight line and hits the first thing on its way: any soldier
  *    (also one of the own side), a house, a vehicle, another building; trees stop some bullets;
- *  - a bullet that hits nothing falls to the ground after 5/4 of the range of the weapon.
+ *  - a bullet that hits nothing falls to the ground after 5/4 of the range of the weapon;
+ *  - a bullet that would hit a soldier in cover may hit the cover instead (see rts_cover.cpp).
  * So accuracy, cover and friendly fire all come from the same simple geometry.
  *
  * Houses collect damage and collapse; the town then likes the shooter's company less.
@@ -38,12 +39,8 @@
 #include "../map_func.h"
 #include "../newgrf_house.h"
 #include "../news_func.h"
-#include "../object_map.h"
-#include "../rail_map.h"
-#include "../road_map.h"
 #include "../settings_type.h"
 #include "../sound_func.h"
-#include "../station_map.h"
 #include "../strings_func.h"
 #include "../tile_map.h"
 #include "../town.h"
@@ -55,6 +52,7 @@
 #include "../timer/timer_game_tick.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
+#include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_gui.h"
 #include "rts_unit.h"
@@ -78,10 +76,10 @@ static constexpr int RTS_HIT_RADIUS = 28;
 static constexpr int RTS_FRIEND_CLEARANCE = 40;
 /** Step when following the flight of a bullet, in RTS units (2 world pixels). */
 static constexpr int RTS_BULLET_STEP = 32;
-/** Step when checking whether a soldier can see another, in RTS units (4 world pixels). */
-static constexpr int RTS_SIGHT_STEP = 64;
 /** Height above the ground at which bullets fly, in world pixels. */
 static constexpr int RTS_BULLET_HEIGHT = 6;
+/** A bullet stopped by the cover of a soldier hits this far in front of him (RTS units, 3 world pixels); only for the picture. */
+static constexpr int RTS_COVER_IMPACT_OFFSET = 48;
 /** Chance (per 1024) that each tree on a tile stops a bullet flying through it. A tile has 1 to 4 trees. */
 static constexpr uint RTS_TREE_STOP_CHANCE = 80;
 /** How many visible enemies a soldier considers when it looks for a target. */
@@ -131,66 +129,6 @@ std::optional<RtsWeapon> RtsParseWeapon(std::string_view name)
 	if (name == "rifles") return RtsWeapon::Rifle;
 	if (name == "machinegun") return RtsWeapon::MachineGun;
 	return std::nullopt;
-}
-
-/* ---------------------------------------------------------------------------------------------- */
-/* What bullets do on a tile                                                                        */
-/* ---------------------------------------------------------------------------------------------- */
-
-/** What a tile does to a bullet flying over it. */
-enum class RtsTileCover : uint8_t {
-	Open, ///< Nothing in the way.
-	Trees, ///< Trees stop some bullets.
-	House, ///< A town house: stops the bullet and takes damage.
-	Solid, ///< Another building: stops the bullet.
-};
-
-/**
- * What a tile does to a bullet.
- * @param tile The tile.
- * @return The kind of cover.
- */
-static RtsTileCover RtsGetTileCover(TileIndex tile)
-{
-	switch (GetTileType(tile)) {
-		case TileType::House: return RtsTileCover::House;
-		case TileType::Trees: return RtsTileCover::Trees;
-		case TileType::Industry:
-		case TileType::Void: return RtsTileCover::Solid;
-		case TileType::Railway: return IsRailDepotTile(tile) ? RtsTileCover::Solid : RtsTileCover::Open;
-		case TileType::Road: return IsRoadDepotTile(tile) ? RtsTileCover::Solid : RtsTileCover::Open;
-		case TileType::Object: return IsObjectType(tile, OBJECT_OWNED_LAND) ? RtsTileCover::Open : RtsTileCover::Solid;
-		case TileType::Station:
-			if (IsRailStationTile(tile) || IsRailWaypointTile(tile) || IsDriveThroughStopTile(tile) || IsAirport(tile) || IsBuoy(tile)) return RtsTileCover::Open;
-			return RtsTileCover::Solid;
-		default: return RtsTileCover::Open;
-	}
-}
-
-/**
- * Can a soldier at one point see and shoot at another point? Houses and other buildings block the view, trees do not.
- * @param x1 X of the shooter in RTS units.
- * @param y1 Y of the shooter in RTS units.
- * @param x2 X of the target in RTS units.
- * @param y2 Y of the target in RTS units.
- * @return \c true if nothing blocks the line.
- */
-static bool RtsHasLineOfFire(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
-{
-	const int64_t dx = x2 - x1;
-	const int64_t dy = y2 - y1;
-	const int64_t len = static_cast<int64_t>(RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
-	TileIndex last = RtsTileAt(x1, y1);
-	const TileIndex end = RtsTileAt(x2, y2);
-	for (int64_t d = RTS_SIGHT_STEP; d < len; d += RTS_SIGHT_STEP) {
-		TileIndex tile = RtsTileAt(x1 + static_cast<int32_t>(dx * d / len), y1 + static_cast<int32_t>(dy * d / len));
-		if (tile == last) continue;
-		if (tile == end) break;
-		last = tile;
-		RtsTileCover cover = RtsGetTileCover(tile);
-		if (cover == RtsTileCover::House || cover == RtsTileCover::Solid) return false;
-	}
-	return true;
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -505,6 +443,16 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 		hit.soldier = nullptr;
 		hit.civilian = c;
 	}
+	/* Where the bullet would stop: at the soldier it hits, or at the end of its flight. */
+	const int32_t ex = sx + static_cast<int32_t>(vx * hit.dist / 1024);
+	const int32_t ey = sy + static_cast<int32_t>(vy * hit.dist / 1024);
+	const Soldier *victim = hit.soldier;
+	const TileIndex victim_tile = victim != nullptr ? victim->GetTile() : INVALID_TILE;
+	/* The cover of the shooter does not spoil his shot. The cover of the victim is rolled for by the caller. */
+	auto passes = [&](TileIndex tile) {
+		if (RtsMayPassHuggedTile(sx, sy, tile, sx, sy, ex, ey)) return true;
+		return victim != nullptr && RtsMayPassHuggedTile(victim->x, victim->y, tile, sx, sy, ex, ey);
+	};
 
 	/* Buildings, trees and vehicles before that. */
 	const TileIndex start_tile = RtsTileAt(sx, sy);
@@ -522,11 +470,15 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 		if (tile != last) {
 			last = tile;
 			switch (RtsGetTileCover(tile)) {
-				case RtsTileCover::House: return { RtsBulletHit::Kind::House, d, nullptr, nullptr, tile };
-				case RtsTileCover::Solid: return { RtsBulletHit::Kind::Solid, d, nullptr, nullptr, tile };
+				case RtsTileCover::House:
+					if (!passes(tile)) return { RtsBulletHit::Kind::House, d, nullptr, nullptr, tile };
+					break;
+				case RtsTileCover::Solid:
+					if (!passes(tile)) return { RtsBulletHit::Kind::Solid, d, nullptr, nullptr, tile };
+					break;
 				case RtsTileCover::Trees:
-					/* The trees of the shooter's own tile do not stop his bullets. */
-					if (tile != start_tile && RandomRange(1024) < GetTreeCount(tile) * RTS_TREE_STOP_CHANCE) {
+					/* The trees of the shooter's own tile do not stop his bullets; those of the victim's tile are his cover. */
+					if (tile != start_tile && tile != victim_tile && !passes(tile) && RandomRange(1024) < GetTreeCount(tile) * RTS_TREE_STOP_CHANCE) {
 						return { RtsBulletHit::Kind::Trees, d, nullptr, nullptr, tile };
 					}
 					break;
@@ -665,7 +617,23 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 	vx = vx * 1024 / vlen;
 	vy = vy * 1024 / vlen;
 
-	const RtsBulletHit hit = RtsTraceBullet(s, vx, vy, static_cast<int64_t>(wi.range) * 5 / 4);
+	RtsBulletHit hit = RtsTraceBullet(s, vx, vy, static_cast<int64_t>(wi.range) * 5 / 4);
+	if (hit.kind == RtsBulletHit::Kind::Soldier) {
+		/* A soldier in cover: the bullet may hit the cover instead. */
+		const RtsCoverInfo ci = RtsGetCover(hit.soldier->x, hit.soldier->y, s->x, s->y);
+		if (ci.cover != RtsCover::None && RandomRange(100) < RtsCoverMissChance(ci.cover)) {
+			switch (ci.cover) {
+				case RtsCover::Building:
+					hit.kind = RtsGetTileCover(ci.tile) == RtsTileCover::House ? RtsBulletHit::Kind::House : RtsBulletHit::Kind::Solid;
+					hit.tile = ci.tile;
+					break;
+				case RtsCover::Trees: hit.kind = RtsBulletHit::Kind::Trees; break;
+				default: hit.kind = RtsBulletHit::Kind::Ground; break; // The parapet of the trench.
+			}
+			hit.soldier = nullptr;
+			hit.dist = std::max<int64_t>(0, hit.dist - RTS_COVER_IMPACT_OFFSET);
+		}
+	}
 	const uint damage = wi.damage_min + RandomRange(wi.damage_max - wi.damage_min + 1);
 
 	const int32_t ex = s->x + static_cast<int32_t>(vx * hit.dist / 1024);
@@ -860,6 +828,7 @@ void RtsSquadFollowFireOrder(Squad *sq)
 		RtsOnSquadOrderChanged(sq);
 		sq->fire_civ = CivilianID::Invalid();
 		sq->fire_tile = INVALID_TILE;
+		sq->need_posts = true; // Back to cover.
 		RtsOnSquadOrderChanged(sq);
 		return;
 	}

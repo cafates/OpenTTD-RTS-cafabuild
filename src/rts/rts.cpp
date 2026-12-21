@@ -25,6 +25,7 @@
 #include "rts_civilian.h"
 #include "rts_cmd.h"
 #include "rts_combat.h"
+#include "rts_cover.h"
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_unit.h"
@@ -196,6 +197,28 @@ static bool ConRtsAttack(std::span<std::string_view> argv)
 }
 
 /**
+ * Order a squad to dig a trench where it stands (mainly for automated tests; players press D).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsDig(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Order one of your squads (or an enemy test squad) to dig a trench where it stands. Usage: 'rts_dig <squad>'. Players can also select squads and press D.");
+		return true;
+	}
+	if (argv.size() != 2) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	if (!id.has_value() || !Squad::IsValidID(*id)) {
+		IConsolePrint(CC_ERROR, "Squad does not exist.");
+		return true;
+	}
+
+	Command<Commands::RtsDigTrench>::Post(STR_ERROR_RTS_CAN_T_DIG, SquadID(*id));
+	return true;
+}
+
+/**
  * Remove all squads of the local company and all test enemies.
  * @copydoc IConsoleCmdProc
  */
@@ -242,9 +265,24 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 			sq->dest == INVALID_TILE ? std::string{} : fmt::format(" to {}x{}", TileX(sq->dest), TileY(sq->dest)),
 			sq->target == SquadID::Invalid() ? (sq->enemy == SquadID::Invalid() ? std::string{} : fmt::format(", fighting {}", sq->enemy)) : fmt::format(", attacking {}", sq->target),
 			fire);
+		/* Where the soldiers are and how they are covered against the danger. */
+		int32_t tx;
+		int32_t ty;
+		sq->GetThreatPoint(tx, ty);
+		static const char * const cover_names[] = { "open", "trees", "building", "trench" };
+		std::string cover;
+		for (SoldierID id : sq->soldiers) {
+			const Soldier *s = Soldier::Get(id);
+			cover += fmt::format(" {}:{}", s->hp, cover_names[to_underlying(RtsGetCover(s->x, s->y, tx, ty).cover)]);
+		}
+		IConsolePrint(CC_DEFAULT, "  soldiers (hp:cover):{}{}", cover, sq->dig_tiles.empty() ? std::string{} : fmt::format(", digging {} tile(s)", sq->dig_tiles.size()));
 	}
-	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} civilian(s), {} damaged house(s), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
-		Civilian::GetNumItems(), _rts_house_damage.size(), TimerGameTick::counter, RtsSyncChecksum());
+	uint trenches = 0;
+	for (const auto &[tile, t] : _rts_trenches) {
+		if (t.work >= RTS_TRENCH_WORK) trenches++;
+	}
+	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} civilian(s), {} damaged house(s), {} trench(es) ({} being dug), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
+		Civilian::GetNumItems(), _rts_house_damage.size(), trenches, _rts_trenches.size() - trenches, TimerGameTick::counter, RtsSyncChecksum());
 	return true;
 }
 
@@ -323,6 +361,7 @@ void RtsRegisterConsoleCommands()
 	IConsole::CmdRegister("rts_enemy", ConRtsEnemy);
 	IConsole::CmdRegister("rts_attack", ConRtsAttack);
 	IConsole::CmdRegister("rts_move", ConRtsMove);
+	IConsole::CmdRegister("rts_dig", ConRtsDig);
 	IConsole::CmdRegister("rts_clear", ConRtsClear);
 	IConsole::CmdRegister("rts_info", ConRtsInfo);
 	IConsole::CmdRegister("rts_fire", ConRtsFire);

@@ -39,6 +39,8 @@ static constexpr uint RTS_BLOOD_SPURT_FRAMES = 2;
 static constexpr uint RTS_DUST_FRAMES = 3;
 /** Number of frames of a spark. */
 static constexpr uint RTS_SPARK_FRAMES = 2;
+/** Number of frames per direction of a digging soldier. */
+static constexpr uint RTS_DIGGER_FRAMES = 2;
 /** Number of frames per direction of a civilian: standing, 4 walking, 4 running in panic. */
 static constexpr uint RTS_CIVILIAN_FRAMES = 9;
 /** Number of walking frames of a civilian (frames 1 .. RTS_CIVILIAN_WALK_FRAMES). */
@@ -69,9 +71,15 @@ static constexpr SpriteID SPR_RTS_DUST = SPR_RTS_BLOOD_SPURT + RTS_BLOOD_SPURT_F
 static constexpr SpriteID SPR_RTS_SPARK = SPR_RTS_DUST + RTS_DUST_FRAMES;
 /** Marker above the squad that the selected squads attack. */
 static constexpr SpriteID SPR_RTS_ATTACK_MARKER = SPR_RTS_SPARK + RTS_SPARK_FRAMES;
+/** Digging soldier. Add direction * RTS_DIGGER_FRAMES + frame. */
+static constexpr SpriteID SPR_RTS_DIGGER = SPR_RTS_ATTACK_MARKER + 1;
+/** Pit of a trench; several are drawn along the trench line. */
+static constexpr SpriteID SPR_RTS_TRENCH_PIT = SPR_RTS_DIGGER + 8 * RTS_DIGGER_FRAMES;
+/** Earth drawn in front of a soldier standing in a trench. */
+static constexpr SpriteID SPR_RTS_TRENCH_PARAPET = SPR_RTS_TRENCH_PIT + 1;
 
 /** Civilians. Add ((body * 8) + direction) * RTS_CIVILIAN_FRAMES + frame; body 0 is a man, 1 a woman. */
-static constexpr SpriteID SPR_RTS_CIVILIAN = SPR_RTS_ATTACK_MARKER + 1;
+static constexpr SpriteID SPR_RTS_CIVILIAN = SPR_RTS_TRENCH_PARAPET + 1;
 /** Falling civilians. Add ((body * 8) + direction) * RTS_DYING_FRAMES + frame. */
 static constexpr SpriteID SPR_RTS_CIVILIAN_DYING = SPR_RTS_CIVILIAN + RTS_CIVILIAN_BODIES * 8 * RTS_CIVILIAN_FRAMES;
 /** One after the last sprite of rts.grf. */

@@ -36,6 +36,7 @@ void RtsViewportClickNotHandled(const Viewport &vp, int x, int y);
 /* Hooks in window.cpp. */
 EventState RtsHandleMouseLoop();
 void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
+EventState RtsHandleKeypress(uint16_t keycode);
 
 TileIndex RtsGetMainViewportCentreTile();
 PaletteID RtsGetOwnerPalette(Owner owner);

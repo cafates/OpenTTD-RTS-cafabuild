@@ -31,9 +31,12 @@ Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     200 .. 202  dust of a bullet hitting the ground (3 frames)
     203 .. 204  spark of a bullet hitting a building or vehicle (2 frames)
     205         attack marker (above an attacked squad)
-    206 .. 349  civilians: 2 bodies (man, woman) x 8 directions
+    206 .. 221  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
+    222         pit of a trench (several are drawn along the trench line)
+    223         parapet drawn in front of a soldier standing in a trench
+    224 .. 367  civilians: 2 bodies (man, woman) x 8 directions
                 x 9 frames (0 = standing, 1-4 = walking, 5-8 = running in panic)
-    350 .. 397  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
+    368 .. 415  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.
@@ -101,6 +104,9 @@ BLOOD_DARK = nearest((100, 0, 0))
 DUST = nearest((168, 152, 120))
 DUST_DARK = nearest((128, 112, 88))
 MARKER = nearest((236, 28, 28))
+DIRT = nearest((150, 112, 68))
+DIRT_DARK = nearest((100, 72, 40))
+PIT = nearest((48, 36, 24))
 HAT = nearest((72, 56, 44))
 HAT_DARK = nearest((40, 32, 28))
 HAIR = nearest((112, 72, 36))
@@ -286,6 +292,95 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
         px(3 - side + hx, 2 + hy, HELMET)
 
     return img
+
+
+def draw_digger(facing, frame):
+    """A soldier digging with a shovel. frame 0: shovel raised, 1: bent over, shovel in the ground."""
+    fx, fy = facing
+    img = [[T] * SOLDIER_W for _ in range(SOLDIER_H)]
+
+    def px(x, y, c):
+        x += SHIFT_X
+        if 0 <= x < SOLDIER_W and 0 <= y < SOLDIER_H:
+            img[y][x] = c
+
+    side = fx if fx != 0 else (1 if fy >= 0 else -1)   # the shovel is on this side
+    back = fy < 0
+    bent = frame == 1
+    ox = side if bent else 0                           # upper body leans towards the shovel
+    oy = 1 if bent else 0
+
+    # Legs apart, firm stance.
+    for x in (2, 4):
+        for y in range(8, 11):
+            px(x, y, TROUSERS)
+        px(x, 11, BOOTS)
+
+    # Torso in company colours.
+    for y in range(4 + oy, 8):
+        for x in range(2, 5):
+            c = CC_MID
+            if x == 2:
+                c = CC_LIGHT
+            if x == 4 or y == 7:
+                c = CC_DARK
+            px(x + (ox if y < 6 else 0), y, c)
+
+    # Shovel and the hands holding it.
+    if not bent:
+        hx, hy = 3 + side * 2, 5
+        px(hx, hy, SKIN_DARK)
+        px(3 + side * 2, 4, RIFLE)
+        px(3 + side * 3, 3, RIFLE)
+        px(3 + side * 3, 2, METAL_LIGHT)
+        px(3 + side * 4, 2, METAL)
+        px(3 + side * 4, 1, METAL_LIGHT)
+    else:
+        px(3 + side * 2, 7, SKIN_DARK)
+        px(3 + side * 3, 8, RIFLE)
+        px(3 + side * 4, 9, RIFLE)
+        px(3 + side * 4, 10, METAL)
+        px(3 + side * 5, 11, METAL_LIGHT)
+        px(3 + side * 5, 10, DIRT)
+        px(3 + side * 6, 9, DIRT_DARK)
+
+    # Head with helmet, leaning forward when bent.
+    hx, hy = ox, oy
+    for x in range(2, 5):
+        px(x + hx, 0 + hy, HELMET)
+        px(x + hx, 1 + hy, HELMET_LIGHT if x == 2 else HELMET)
+    px(1 + hx, 1 + hy, HELMET)
+    px(5 + hx, 1 + hy, HELMET)
+    for x in range(2, 5):
+        px(x + hx, 2 + hy, HELMET if back else SKIN)
+        px(x + hx, 3 + hy, SKIN_DARK)
+    return img
+
+
+def draw_trench_pit():
+    """A pit of the trench: dark earth with a lighter rim of thrown-up dirt."""
+    rows = [
+        '..ooooo..',
+        '.oDDDDDo.',
+        'oDDKKKDDo',
+        '.dDDDDDd.',
+        '..ddddd..',
+    ]
+    colours = {'o': DIRT, 'd': DIRT_DARK, 'D': DIRT_DARK, 'K': PIT}
+    img = [[colours.get(ch, T) for ch in row] for row in rows]
+    return img, -4, -2
+
+
+def draw_trench_parapet():
+    """Earth in front of a soldier in a trench, hiding his legs."""
+    rows = [
+        '.ooooo.',
+        'oooDooo',
+        '.ddddd.',
+    ]
+    colours = {'o': DIRT, 'd': DIRT_DARK, 'D': DIRT_DARK}
+    img = [[colours.get(ch, T) for ch in row] for row in rows]
+    return img, -3, -2
 
 
 def draw_falling(facing):
@@ -616,7 +711,12 @@ def main():
     for frame in range(2):
         sprites.append(draw_spark(frame))
     sprites.append(draw_attack_marker())
-    assert len(sprites) == 205, len(sprites)
+    for _, facing in DIRECTIONS:
+        for frame in range(2):
+            sprites.append((draw_digger(facing, frame), -FEET_X, -FEET_Y))
+    sprites.append(draw_trench_pit())
+    sprites.append(draw_trench_parapet())
+    assert len(sprites) == 223, len(sprites)
     for woman in (False, True):
         for _, facing in DIRECTIONS:
             for frame in range(9):
@@ -626,7 +726,7 @@ def main():
             sprites.append((draw_civilian(facing, 0, woman, 'hit'), -FEET_X, -FEET_Y))
             sprites.append((draw_civilian_falling(facing, woman), -FEET_X, -FEET_Y))
             sprites.append(draw_civilian_lying(facing, woman))
-    assert len(sprites) == 397, len(sprites)
+    assert len(sprites) == 415, len(sprites)
 
     # Lay the sprites out in a sheet, one row per direction.
     cell_w, cell_h, pad = 18, 16, 1

@@ -38,6 +38,7 @@
 #include "rts_civilian.h"
 #include "rts_unit.h"
 #include "rts_cmd.h"
+#include "rts_cover.h"
 #include "rts_pathfind.h"
 #include "rts_effects.h"
 #include "rts_sprites.h"
@@ -253,6 +254,36 @@ void RtsOnSquadOrderChanged(const Squad *sq)
 /* ---------------------------------------------------------------------------------------------- */
 
 /**
+ * Add the trenches to a part of a viewport that is being drawn: pits along the trench line.
+ * @param l Left of the area, in viewport coordinates.
+ * @param t Top of the area.
+ * @param r Right of the area.
+ * @param b Bottom of the area.
+ */
+static void RtsAddTrenchesToViewport(int l, int t, int r, int b)
+{
+	/* The pits appear from the middle of the trench outwards while it is dug. */
+	static const uint pit_order[RTS_TRENCH_PITS] = { 3, 4, 2, 5, 1, 6, 0, 7 };
+	/* A flat box just below the ground: under soldiers and trees. */
+	static const SpriteBounds pit_bounds{{-2, -2, -1}, {4, 4, 1}, {2, 2, 1}};
+
+	for (const auto &[tile, trench] : _rts_trenches) {
+		const int cx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
+		const int cy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
+		const Point pt = RemapCoords(cx, cy, GetSlopePixelZ(cx, cy));
+		if (pt.x + 40 * RTS_ZB < l || pt.x - 40 * RTS_ZB > r || pt.y + 24 * RTS_ZB < t || pt.y - 24 * RTS_ZB > b) continue;
+
+		const uint shown = RtsTrenchPitsShown(trench);
+		for (uint i = 0; i < shown; i++) {
+			const Point p = RtsTrenchPoint(tile, trench.facing, pit_order[i], RTS_TRENCH_PITS);
+			const int wx = p.x / RTS_SUBPIXELS;
+			const int wy = p.y / RTS_SUBPIXELS;
+			AddSortableSpriteToDraw(SPR_RTS_TRENCH_PIT, PAL_NONE, wx, wy, GetSlopePixelZ(wx, wy), pit_bounds);
+		}
+	}
+}
+
+/**
  * Add the RTS units to a part of a viewport that is being drawn.
  * @param dpi Area being drawn, in viewport coordinates.
  */
@@ -262,6 +293,13 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	const int t = dpi->top;
 	const int r = dpi->left + dpi->width;
 	const int b = dpi->top + dpi->height;
+
+	if (!_rts_trenches.empty()) RtsAddTrenchesToViewport(l, t, r, b);
+
+	if (Soldier::GetNumItems() == 0) {
+		RtsEffectsAddToViewport(dpi);
+		return;
+	}
 
 	/* The box is one world pixel behind the soldier, so it sorts well against buildings. */
 	static const SpriteBounds bounds{{-1, -1, 0}, {2, 2, 10}, {1, 1, 0}};
@@ -303,6 +341,9 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 			dir = s->aim_dir;
 		}
 		SpriteID image = SPR_RTS_SOLDIER + (to_underlying(sq->weapon) * 8 + to_underlying(dir)) * RTS_SOLDIER_FRAMES + frame;
+		if (s->digging && s->fire_anim == 0) {
+			image = SPR_RTS_DIGGER + to_underlying(dir) * RTS_DIGGER_FRAMES + (s->anim / 10) % RTS_DIGGER_FRAMES;
+		}
 		PaletteID pal = RtsGetOwnerPalette(sq->owner);
 		int wx = s->WorldX();
 		int wy = s->WorldY();
@@ -311,10 +352,18 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		Point base = RemapCoords(wx, wy, s->z);
 		Point shift = { s->screen.x - base.x, s->screen.y - base.y };
 
-		if (RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index)) {
+		/* In a trench: the soldier stands a bit lower, behind the earth thrown up in front of him. */
+		const bool in_trench = RtsIsInTrench(s->x, s->y);
+		const bool selected = RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index);
+		if (selected || in_trench) {
 			StartSpriteCombine();
-			AddSortableSpriteToDrawShifted(SPR_RTS_SELECTION_RING, PAL_NONE, wx, wy, s->z, bounds, shift);
-			AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, shift);
+			if (selected) AddSortableSpriteToDrawShifted(SPR_RTS_SELECTION_RING, PAL_NONE, wx, wy, s->z, bounds, shift);
+			if (in_trench) {
+				AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, { shift.x, shift.y + 2 * RTS_ZB });
+				AddSortableSpriteToDrawShifted(SPR_RTS_TRENCH_PARAPET, PAL_NONE, wx, wy, s->z, bounds, shift);
+			} else {
+				AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, shift);
+			}
 			EndSpriteCombine();
 		} else {
 			AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, shift);
@@ -405,6 +454,46 @@ static void RtsDrawHealthBars(const Viewport &vp)
 }
 
 /**
+ * Draw the cover of the soldiers of the selected squads: one to three white pips above the head
+ * (trees, building, trench), against the enemy the squad fights or, without one, the direction it looks.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawCoverMarks(const Viewport &vp)
+{
+	if (vp.zoom > ZoomLevel::Out2x) return;
+
+	const int pip = std::max(1, UnScaleByZoom(2 * RTS_ZB, vp.zoom));
+	const int gap = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
+	const int above = 17 * RTS_ZB;
+	for (SquadID id : _rts_selection) {
+		const Squad *sq = Squad::GetIfValid(id);
+		if (!RtsIsOwnSquad(sq)) continue;
+		int32_t tx;
+		int32_t ty;
+		sq->GetThreatPoint(tx, ty);
+		for (SoldierID sid : sq->soldiers) {
+			const Soldier *s = Soldier::Get(sid);
+			if (!s->IsAlive()) continue;
+			const uint level = to_underlying(RtsGetCover(s->x, s->y, tx, ty).cover);
+			if (level == 0) continue;
+
+			const Point &pt = s->screen;
+			if (pt.x < vp.virtual_left - 8 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 8 * RTS_ZB ||
+					pt.y < vp.virtual_top || pt.y - above > vp.virtual_top + vp.virtual_height) continue;
+
+			const int width = static_cast<int>(level) * (pip + gap) - gap;
+			int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - width / 2;
+			const int top = UnScaleByZoom(pt.y - above - vp.virtual_top, vp.zoom) + vp.top;
+			GfxFillRect(left - 1, top - 1, left + width, top + pip, PC_BLACK);
+			for (uint i = 0; i < level; i++) {
+				GfxFillRect(left, top, left + pip - 1, top + pip - 1, PC_WHITE);
+				left += pip + gap;
+			}
+		}
+	}
+}
+
+/**
  * Draw things on top of a viewport, in screen coordinates: flying bullets, health bars, the drag box.
  * Called from ViewportDoDraw() with _cur_dpi set up for screen coordinates.
  * @param vp The viewport being drawn.
@@ -412,7 +501,10 @@ static void RtsDrawHealthBars(const Viewport &vp)
 void RtsViewportDrawOverlay(const Viewport &vp)
 {
 	RtsEffectsDrawOverlay(vp);
-	if (Soldier::GetNumItems() != 0) RtsDrawHealthBars(vp);
+	if (Soldier::GetNumItems() != 0) {
+		RtsDrawHealthBars(vp);
+		RtsDrawCoverMarks(vp);
+	}
 
 	if (!_rts_box.active) return;
 	Window *w = RtsGetMainWindow();
@@ -676,6 +768,25 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 		TileIndex dest = i < dests.size() ? dests[i] : target;
 		Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, squads[i], dest);
 	}
+}
+
+/**
+ * A key was pressed and no window wanted it. Orders for the selected squads:
+ * D digs a trench where the squad stands.
+ * @param keycode The key code, with modifiers.
+ * @return EventState::Handled if the key was used.
+ */
+EventState RtsHandleKeypress(uint16_t keycode)
+{
+	if (keycode != 'D' || !RtsControlsAvailable()) return EventState::NotHandled;
+
+	bool any = false;
+	for (SquadID id : _rts_selection) {
+		if (!RtsIsOwnSquad(Squad::GetIfValid(id))) continue;
+		Command<Commands::RtsDigTrench>::Post(STR_ERROR_RTS_CAN_T_DIG, id);
+		any = true;
+	}
+	return any ? EventState::Handled : EventState::NotHandled;
 }
 
 /**

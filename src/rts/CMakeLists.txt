@@ -8,12 +8,15 @@ add_files(
     rts_cmd.h
     rts_combat.cpp
     rts_combat.h
+    rts_cover.cpp
+    rts_cover.h
     rts_effects.cpp
     rts_effects.h
     rts_gui.cpp
     rts_gui.h
     rts_pathfind.cpp
     rts_pathfind.h
+    rts_position.cpp
     rts_sl.cpp
     rts_sprites.h
     rts_type.h

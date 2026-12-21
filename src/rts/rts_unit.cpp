@@ -32,6 +32,7 @@
 #include "rts_unit.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
+#include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
@@ -67,9 +68,21 @@ static constexpr uint RTS_PATHS_PER_TICK = 4;
 static constexpr int RTS_FACING_LOOKAHEAD = RTS_TILE_UNITS;
 /** A soldier needs to be this far from its spot (in RTS units) before it turns to walk there. */
 static constexpr int RTS_SOLDIER_TURN_DISTANCE = RTS_SUBPIXELS;
+/** Maximum number of squads that choose posts for their soldiers in one tick, to keep the game loop fast. */
+static constexpr uint RTS_POSTS_PER_TICK = 2;
+/** A fighting squad checks the posts of its soldiers this often (in ticks), as the enemy moves and soldiers fall. */
+static constexpr uint RTS_POSTS_FIGHT_INTERVAL = 64;
+/** A standing squad without enemies checks the posts of its soldiers this often (in ticks), e.g. after a house collapsed. */
+static constexpr uint RTS_POSTS_IDLE_INTERVAL = 256;
+/** A digging soldier throws up a puff of dirt this often (in ticks); only for the picture. */
+static constexpr uint RTS_DIG_DUST_INTERVAL = 20;
+/** Step when checking that a soldier can walk straight from one point to another, in RTS units (2 world pixels). */
+static constexpr int RTS_WALK_CHECK_STEP = 32;
 
 /** Paths that may still be planned in the current tick. */
 static uint _rts_path_budget = 0;
+/** Squads that may still choose posts in the current tick. */
+static uint _rts_post_budget = 0;
 
 /**
  * Integer square root of a 64 bit number (rounded down).
@@ -117,7 +130,7 @@ Direction RtsVectorToDirection(int64_t dx, int64_t dy)
  * @param dir The direction.
  * @return The vector.
  */
-static Point RtsDirectionVector(Direction dir)
+Point RtsDirectionVector(Direction dir)
 {
 	TileIndexDiffC diff = TileIndexDiffCByDir(dir);
 	int scale = (diff.x != 0 && diff.y != 0) ? 181 : 256; // 181/256 ~ 1/sqrt(2)
@@ -148,6 +161,30 @@ Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
 
 	Direction dir = RtsVectorToDirection(dx, dy);
 	return dir == Direction::Invalid ? cur : dir;
+}
+
+/**
+ * Can a soldier walk in a straight line from one point to another, without walking into a house or another obstacle?
+ * @param x1 X of the start in RTS units.
+ * @param y1 Y of the start in RTS units.
+ * @param x2 X of the end in RTS units.
+ * @param y2 Y of the end in RTS units.
+ * @return \c true if every tile on the way is walkable (the start tile is not checked).
+ */
+bool RtsIsStraightWalkable(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+	const int64_t dx = static_cast<int64_t>(x2) - x1;
+	const int64_t dy = static_cast<int64_t>(y2) - y1;
+	const int64_t len = static_cast<int64_t>(RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
+	TileIndex last = RtsTileAt(x1, y1);
+	for (int64_t d = RTS_WALK_CHECK_STEP; d < len + RTS_WALK_CHECK_STEP; d += RTS_WALK_CHECK_STEP) {
+		const int64_t step = std::min(d, len);
+		const TileIndex tile = RtsTileAt(x1 + static_cast<int32_t>(dx * step / std::max<int64_t>(len, 1)), y1 + static_cast<int32_t>(dy * step / std::max<int64_t>(len, 1)));
+		if (tile == last) continue;
+		last = tile;
+		if (!RtsIsTileWalkable(tile)) return false;
+	}
+	return true;
 }
 
 /**
@@ -294,19 +331,19 @@ void Soldier::UpdateDrawCache()
 
 	this->screen = RtsToScreen(this->x, this->y, height);
 
-	/* Generous box around the sprite: soldier, selection ring below the feet. */
+	/* Generous box around the sprite: soldier, health bar and cover marks above the head, selection ring below the feet. */
 	const Point &pt = this->screen;
 	Rect r;
 	r.left = pt.x - 8 * RTS_ZB;
 	r.right = pt.x + 8 * RTS_ZB;
-	r.top = pt.y - 15 * RTS_ZB;
+	r.top = pt.y - 19 * RTS_ZB;
 	r.bottom = pt.y + 5 * RTS_ZB;
 
 	if (r.left != this->coord.left || r.top != this->coord.top) {
 		this->MarkDirty();
 		this->coord = r;
 		this->MarkDirty();
-	} else if (this->moving) {
+	} else if (this->moving || this->digging) {
 		/* Same place, but the animation frame may have changed. */
 		this->MarkDirty();
 	}
@@ -425,6 +462,7 @@ void Squad::PlanPath()
 	TileIndex goal = RtsNearestWalkableTile(this->dest, 3);
 	if (goal == INVALID_TILE) goal = this->dest;
 
+	this->ClearPosts();
 	this->path = RtsFindPath(from, goal);
 	if (this->path.empty()) this->path.push_back(from); // Already there: just line up on the tile centre.
 	RtsSmoothPath(this->x, this->y, this->path);
@@ -522,6 +560,83 @@ void Squad::Stop()
 	this->seg_x = this->x;
 	this->seg_y = this->y;
 	this->seg_done = 0;
+	/* Look for good places around the spot where it stopped. */
+	this->need_posts = true;
+}
+
+/** Forget the posts of the soldiers: they walk in formation again until new posts are chosen. */
+void Squad::ClearPosts()
+{
+	for (SoldierID id : this->soldiers) {
+		Soldier::Get(id)->has_post = false;
+	}
+}
+
+/**
+ * Where the danger is: the enemy squad it fights, or else far ahead in the direction it looks.
+ * Soldiers look for cover against this point.
+ * @param[out] tx X of the point in RTS units.
+ * @param[out] ty Y of the point in RTS units.
+ */
+void Squad::GetThreatPoint(int32_t &tx, int32_t &ty) const
+{
+	const Squad *e = Squad::GetIfValid(this->enemy);
+	if (e != nullptr) {
+		tx = e->x;
+		ty = e->y;
+		return;
+	}
+	const Point f = RtsDirectionVector(this->facing);
+	tx = this->x + f.x * 8 * RTS_TILE_UNITS / 256;
+	ty = this->y + f.y * 8 * RTS_TILE_UNITS / 256;
+}
+
+/**
+ * Where a soldier of a digging squad digs: on the trench line of one of the tiles that are not finished yet.
+ * @param slot The soldier's place in the formation.
+ * @return Position in RTS units.
+ */
+Point Squad::GetDigSpot(uint slot) const
+{
+	/* Fill the middle of each trench first. */
+	static const uint spot_order[RTS_TRENCH_SPOTS] = { 1, 2, 0, 3 };
+
+	TileIndex open[RTS_MAX_SQUAD_SIZE];
+	uint n = 0;
+	for (TileIndex tile : this->dig_tiles) {
+		if (n < std::size(open) && RtsCanDigTrench(tile)) open[n++] = tile;
+	}
+	if (n == 0) return this->GetWalkableFormationSpot(slot);
+
+	const TileIndex tile = open[slot % n];
+	auto it = _rts_trenches.find(tile);
+	const Direction facing = it != _rts_trenches.end() ? it->second.facing : this->dig_facing;
+	return RtsTrenchPoint(tile, facing, spot_order[(slot / n) % RTS_TRENCH_SPOTS], RTS_TRENCH_SPOTS);
+}
+
+/**
+ * Where a soldier should be: at his post or the place where he digs while the squad stands, else in the formation.
+ * @param s The soldier.
+ * @return Position in RTS units.
+ */
+Point Squad::GetSoldierSpot(const Soldier *s) const
+{
+	if (this->state == SquadState::Idle) {
+		if (!this->dig_tiles.empty()) return this->GetDigSpot(s->slot);
+		if (s->has_post) return { s->post_x, s->post_y };
+	}
+	return this->GetWalkableFormationSpot(s->slot);
+}
+
+/** A digging squad: stop digging when the whole trench is finished, or cannot be dug any more. */
+void Squad::DigTick()
+{
+	for (TileIndex tile : this->dig_tiles) {
+		if (RtsCanDigTrench(tile)) return;
+	}
+	this->dig_tiles.clear();
+	/* Into the new trench. */
+	this->need_posts = true;
 }
 
 /**
@@ -531,6 +646,7 @@ void Squad::Stop()
 void Squad::UpdateEnemy()
 {
 	const RtsWeaponInfo &wi = RtsGetWeaponInfo(this->weapon);
+	const SquadID old_enemy = this->enemy;
 
 	const Squad *t = Squad::GetIfValid(this->target);
 	if (t != nullptr && !RtsAreEnemies(this->owner, t->owner)) t = nullptr;
@@ -572,6 +688,8 @@ void Squad::UpdateEnemy()
 	if (e != nullptr && this->state == SquadState::Idle) {
 		this->facing = RtsTurnTowards(this->facing, e->x - this->x, e->y - this->y);
 	}
+	/* A new enemy, or none any more: the soldiers look for places against the new danger. */
+	if (this->enemy != old_enemy) this->need_posts = true;
 }
 
 /**
@@ -636,19 +754,50 @@ void Squad::Tick()
 		this->Advance();
 	}
 
+	if (this->state == SquadState::Idle) {
+		if (!this->dig_tiles.empty()) this->DigTick();
+		if (this->dig_tiles.empty() && !Squad::IsValidID(this->enemy) && (this->fire_civ != CivilianID::Invalid() || this->fire_tile != INVALID_TILE)) {
+			/* Shooting at a civilian or a house, which do not shoot back: a firing line, so nobody stands in front of a friend. */
+			this->ClearPosts();
+		} else if (this->dig_tiles.empty()) {
+			/* Standing: find good places for the soldiers, and check them now and then. */
+			const uint interval = Squad::IsValidID(this->enemy) ? RTS_POSTS_FIGHT_INTERVAL : RTS_POSTS_IDLE_INTERVAL;
+			const bool check = (TimerGameTick::counter + this->index.base()) % interval == 0;
+			if ((this->need_posts || check) && _rts_post_budget > 0) {
+				_rts_post_budget--;
+				this->ChoosePosts();
+			}
+		}
+	}
+	const bool digging = this->state == SquadState::Idle && !this->dig_tiles.empty();
+
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
 		/* Killed earlier in this tick: removed at the end of the tick. */
 		if (!s->IsAlive()) continue;
 
-		Point spot = this->GetWalkableFormationSpot(s->slot);
+		Point spot = this->GetSoldierSpot(s);
 
 		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
 		s->Step(spot.x, spot.y, speed);
-		/* In its place in the formation (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */
-		if ((s->x == spot.x && s->y == spot.y) || (!s->moving && this->state == SquadState::Idle)) s->direction = this->facing;
+		const bool in_place = s->x == spot.x && s->y == spot.y;
+		/* In its place (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */
+		if (in_place || (!s->moving && this->state == SquadState::Idle)) s->direction = this->facing;
 
 		RtsSoldierCombatTick(this, s);
+
+		/* Dig when in place and nobody to shoot at. */
+		s->digging = false;
+		if (digging && in_place && !RtsSoldierHasEnemyTarget(this, s)) {
+			RtsAddTrenchWork(s->GetTile(), 1, this->dig_facing);
+			s->digging = true;
+			s->anim++;
+			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
+				const Point f = RtsDirectionVector(s->direction);
+				RtsAddImpact(RtsEffectType::Dust, s->x + f.x * RTS_SUBPIXELS * 2 / 256, s->y + f.y * RTS_SUBPIXELS * 2 / 256, 0);
+			}
+		}
+
 		s->UpdateDrawCache();
 	}
 }
@@ -669,12 +818,16 @@ void Squad::MarkDirty() const
 void RtsGameTick()
 {
 	_rts_path_budget = RTS_PATHS_PER_TICK;
+	_rts_post_budget = RTS_POSTS_PER_TICK;
 	for (Squad *sq : Squad::Iterate()) {
 		sq->Tick();
 	}
 	RtsRemoveDeadSoldiers();
 	RtsCivilianTick();
-	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) RtsCombatDailyLoop();
+	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
+		RtsCombatDailyLoop();
+		RtsTrenchDailyLoop();
+	}
 	RtsEffectsTick();
 }
 
@@ -686,7 +839,7 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty()) return 0;
+	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -715,6 +868,10 @@ uint32_t RtsSyncChecksum()
 		mix(sq->enemy.base());
 		mix(sq->fire_civ.base());
 		mix(sq->fire_tile.base());
+		mix(sq->need_posts);
+		mix(static_cast<uint32_t>(sq->dig_tiles.size()));
+		for (TileIndex tile : sq->dig_tiles) mix(tile.base());
+		mix(to_underlying(sq->dig_facing));
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -727,8 +884,11 @@ uint32_t RtsSyncChecksum()
 		mix(s->burst_left);
 		mix(s->cooldown);
 		mix(s->target.base());
+		mix(s->has_post);
+		mix(static_cast<uint32_t>(s->post_x));
+		mix(static_cast<uint32_t>(s->post_y));
 	}
-	return RtsCivilianChecksum(RtsCombatChecksum(hash));
+	return RtsCivilianChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash)));
 }
 
 /**
@@ -768,6 +928,8 @@ void RtsAfterLoad()
 		}
 		if (sq->path_pos > sq->path.size()) sq->path_pos = static_cast<uint16_t>(sq->path.size());
 		if (sq->weapon >= RtsWeapon::End) sq->weapon = RtsWeapon::Rifle;
+		if (!IsValidDirection(sq->dig_facing)) sq->dig_facing = Direction::NE;
+		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
 	for (Squad *sq : Squad::Iterate()) {
 		if (!Squad::IsValidID(sq->target)) sq->target = SquadID::Invalid();
@@ -793,6 +955,10 @@ void RtsAfterLoad()
 			sq->seg_y = sq->y;
 			sq->seg_done = 0;
 		}
+	}
+	if (_rts_savegame_version < 4) {
+		/* Version 3 had no posts: standing squads look for cover right after loading. */
+		for (Squad *sq : Squad::Iterate()) sq->need_posts = true;
 	}
 
 	/* Reset the version, so a following load of a savegame without RTS data sees 0. */
