@@ -13,7 +13,8 @@
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
  *  - right click (without dragging): send the selected squads there.
- *    Dragging with the right button still scrolls the map as usual.
+ *    Dragging with the right button still scrolls the map as usual, but only once the
+ *    mouse moved a few pixels: a shaky click does not move the map and still gives the order.
  */
 
 #include "../stdafx.h"
@@ -46,6 +47,12 @@ extern TileHighlightData _thd;
 
 /** Mouse movement (in screen pixels) before a press counts as a drag instead of a click. */
 static constexpr int RTS_DRAG_THRESHOLD = 4;
+/**
+ * Mouse movement (in screen pixels) with the right button held before it scrolls the map instead of
+ * giving a move order. Larger than for the left button: the right button scrolls the map at once,
+ * so the hand moving a little during a click would otherwise cancel the order.
+ */
+static constexpr int RTS_RIGHT_DRAG_THRESHOLD = 10;
 
 /** The squads selected by the local player. Not part of the game state. */
 static std::vector<SquadID> _rts_selection;
@@ -62,8 +69,7 @@ static struct {
 static struct {
 	bool pending = false; ///< Right button is down and may become an order.
 	Point start{}; ///< Screen position of the press.
-	int32_t scroll_x = 0; ///< Main viewport scroll position at the press.
-	int32_t scroll_y = 0; ///< Main viewport scroll position at the press.
+	Point moved{}; ///< Mouse movement since the press, held back from the map scrolling.
 } _rts_right;
 
 /**
@@ -204,13 +210,17 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		int wx = s->WorldX();
 		int wy = s->WorldY();
 
+		/* Sort at the whole world pixel, but draw at the exact position, so walking looks smooth. */
+		Point base = RemapCoords(wx, wy, s->z);
+		Point shift = { s->screen.x - base.x, s->screen.y - base.y };
+
 		if (RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index)) {
 			StartSpriteCombine();
-			AddSortableSpriteToDraw(SPR_RTS_SELECTION_RING, PAL_NONE, wx, wy, s->z, bounds);
-			AddSortableSpriteToDraw(image, pal, wx, wy, s->z, bounds);
+			AddSortableSpriteToDrawShifted(SPR_RTS_SELECTION_RING, PAL_NONE, wx, wy, s->z, bounds, shift);
+			AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, shift);
 			EndSpriteCombine();
 		} else {
-			AddSortableSpriteToDraw(image, pal, wx, wy, s->z, bounds);
+			AddSortableSpriteToDrawShifted(image, pal, wx, wy, s->z, bounds, shift);
 		}
 	}
 
@@ -309,7 +319,7 @@ static const Soldier *RtsFindOwnSoldierAt(const Viewport &vp, int x, int y)
 	for (const Soldier *s : Soldier::Iterate()) {
 		if (!RtsIsOwnSquad(Squad::GetIfValid(s->squad))) continue;
 
-		Point pt = RemapCoords(s->WorldX(), s->WorldY(), s->z);
+		const Point &pt = s->screen;
 		int left = pt.x - 3 * RTS_ZB - margin;
 		int right = pt.x + 4 * RTS_ZB + margin;
 		int top = pt.y - 12 * RTS_ZB - margin;
@@ -391,7 +401,7 @@ static void RtsSelectInBox()
 		if (!RtsIsOwnSquad(sq)) continue;
 
 		/* Test the middle of the soldier's body. */
-		Point pt = RemapCoords(s->WorldX(), s->WorldY(), s->z);
+		Point pt = s->screen;
 		pt.y -= 5 * RTS_ZB;
 		if (pt.x >= tl.x && pt.x <= br.x && pt.y >= tl.y && pt.y <= br.y) RtsSelect(sq);
 	}
@@ -454,8 +464,7 @@ void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y)
 
 	_rts_right.pending = true;
 	_rts_right.start = { x, y };
-	_rts_right.scroll_x = w->viewport->dest_scrollpos_x;
-	_rts_right.scroll_y = w->viewport->dest_scrollpos_y;
+	_rts_right.moved = { 0, 0 };
 }
 
 /**
@@ -464,15 +473,22 @@ void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y)
  */
 EventState RtsHandleMouseLoop()
 {
-	/* Right button released: was it a click or a scroll? */
-	if (_rts_right.pending && !_right_button_down) {
+	if (_rts_right.pending && _right_button_down) {
+		/* Right button held: hold the mouse movement back from the map scrolling until it is clearly a drag. */
+		_rts_right.moved.x += _cursor.delta.x;
+		_rts_right.moved.y += _cursor.delta.y;
+		if (std::abs(_rts_right.moved.x) > RTS_RIGHT_DRAG_THRESHOLD || std::abs(_rts_right.moved.y) > RTS_RIGHT_DRAG_THRESHOLD) {
+			/* A drag after all: give all the movement to the map scrolling, so no movement is lost. */
+			_rts_right.pending = false;
+			_cursor.delta = _rts_right.moved;
+		} else {
+			_cursor.delta = { 0, 0 };
+		}
+	} else if (_rts_right.pending) {
+		/* Right button released without dragging: it is a move order. */
 		_rts_right.pending = false;
 		Window *w = RtsGetMainWindow();
-		if (w != nullptr && w->viewport != nullptr && RtsControlsAvailable() &&
-				std::abs(_cursor.pos.x - _rts_right.start.x) <= RTS_DRAG_THRESHOLD &&
-				std::abs(_cursor.pos.y - _rts_right.start.y) <= RTS_DRAG_THRESHOLD &&
-				w->viewport->dest_scrollpos_x == _rts_right.scroll_x &&
-				w->viewport->dest_scrollpos_y == _rts_right.scroll_y) {
+		if (w != nullptr && w->viewport != nullptr && RtsControlsAvailable()) {
 			RtsOrderSelectedSquads(*w->viewport, _rts_right.start.x, _rts_right.start.y);
 		}
 	}

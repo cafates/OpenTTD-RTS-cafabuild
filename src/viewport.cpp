@@ -187,6 +187,8 @@ struct ViewportDrawer {
 	EnumIndexArray<int, FoundationPart, FoundationPart::End> foundation; ///< Foundation sprites (index into parent_sprites_to_draw).
 	EnumIndexArray<int, FoundationPart, FoundationPart::End> last_foundation_child; ///< Tail of ChildSprite list of the foundations. (index into child_screen_sprites_to_draw)
 	EnumIndexArray<Point, FoundationPart, FoundationPart::End> foundation_offset; ///< Pixel offset for ground sprites on the foundations.
+
+	Point rts_screen_offset; ///< OpenTTD RTS: extra screen shift of the sprites being added, see AddSortableSpriteToDrawShifted().
 };
 
 static bool MarkViewportDirty(const Viewport &vp, int left, int top, int right, int bottom);
@@ -632,6 +634,8 @@ void OffsetGroundSprite(int x, int y)
 static void AddCombinedSprite(SpriteID image, PaletteID pal, int x, int y, int z, const SubSprite *sub)
 {
 	Point pt = RemapCoords(x, y, z);
+	pt.x += _vd.rts_screen_offset.x; // OpenTTD RTS
+	pt.y += _vd.rts_screen_offset.y;
 	const Sprite *spr = GetSprite(image & SPRITE_MASK, SpriteType::Normal);
 
 	if (pt.x + spr->x_offs >= _vd.dpi.left + _vd.dpi.width ||
@@ -689,6 +693,8 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 	_vd.last_child = LAST_CHILD_NONE;
 
 	Point pt = RemapCoords(x + bounds.offset.x, y + bounds.offset.y, z + bounds.offset.z);
+	pt.x += _vd.rts_screen_offset.x; // OpenTTD RTS
+	pt.y += _vd.rts_screen_offset.y;
 	int tmp_left, tmp_top, tmp_x = pt.x, tmp_y = pt.y;
 
 	/* Compute screen extents of sprite */
@@ -745,6 +751,25 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 	_vd.last_child = LAST_CHILD_PARENT;
 
 	if (_vd.combine_sprites == SpriteCombineMode::Pending) _vd.combine_sprites = SpriteCombineMode::Active;
+}
+
+/**
+ * OpenTTD RTS: like AddSortableSpriteToDraw(), but the sprite is moved on the screen by a part of a world pixel.
+ * Units that walk in steps smaller than a world pixel use it, so they glide smoothly instead of hopping from pixel to pixel.
+ * The bounding box for sorting stays at the given whole world pixel position.
+ * @param image The image to draw.
+ * @param pal The palette.
+ * @param x World X of the sprite.
+ * @param y World Y of the sprite.
+ * @param z World Z of the sprite.
+ * @param bounds Bounding box of the sprite.
+ * @param screen_offset Shift on the screen, in viewport coordinates.
+ */
+void AddSortableSpriteToDrawShifted(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, Point screen_offset)
+{
+	_vd.rts_screen_offset = screen_offset;
+	AddSortableSpriteToDraw(image, pal, x, y, z, bounds);
+	_vd.rts_screen_offset = {};
 }
 
 /**
