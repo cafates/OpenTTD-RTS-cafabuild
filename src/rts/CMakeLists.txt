@@ -2,6 +2,8 @@
 add_files(
     rts.cpp
     rts.h
+    rts_civilian.cpp
+    rts_civilian.h
     rts_cmd.cpp
     rts_cmd.h
     rts_combat.cpp

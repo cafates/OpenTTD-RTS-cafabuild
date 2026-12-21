@@ -33,6 +33,7 @@ enum class RtsEffectType : uint8_t {
 void RtsAddTracer(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 void RtsAddImpact(RtsEffectType type, int32_t x, int32_t y, uint16_t delay);
 void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay);
+void RtsAddCivilianBody(int32_t x, int32_t y, Direction dir, uint8_t look, uint16_t delay);
 uint16_t RtsBulletTravelTicks(int64_t distance);
 
 void RtsEffectsTick();

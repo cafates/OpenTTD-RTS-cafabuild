@@ -21,6 +21,7 @@
 #include "../stdafx.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
+#include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_effects.h"
 #include "rts_unit.h"
@@ -33,8 +34,9 @@
  *  - 1: M1, squads and soldiers.
  *  - 2: squads walk in straight pieces: Squad::seg_x, Squad::seg_y, Squad::seg_done.
  *  - 3: M2, fighting: weapons, hit points, targets (new fields), damage of houses (RTSH chunk).
+ *  - 4: M3, civilians (RTSC chunk) and orders to shoot at civilians and houses (Squad::fire_civ, Squad::fire_tile).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 3;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 4;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -61,6 +63,8 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("weapon", SLE_OBJECT_ADDRESS(Squad, weapon)),
 	SaveLoad::Variable<VarFileType::U16>("target", SLE_OBJECT_ADDRESS(Squad, target)),
 	SaveLoad::Variable<VarFileType::U16>("enemy", SLE_OBJECT_ADDRESS(Squad, enemy)),
+	SaveLoad::Variable<VarFileType::U16>("fire_civ", SLE_OBJECT_ADDRESS(Squad, fire_civ)),
+	SaveLoad::Variable<VarFileType::U32>("fire_tile", SLE_OBJECT_ADDRESS(Squad, fire_tile)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -74,6 +78,25 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("burst_left", SLE_OBJECT_ADDRESS(Soldier, burst_left)),
 	SaveLoad::Variable<VarFileType::U16>("cooldown", SLE_OBJECT_ADDRESS(Soldier, cooldown)),
 	SaveLoad::Variable<VarFileType::U32>("target", SLE_OBJECT_ADDRESS(Soldier, target)),
+};
+
+/** Description of a civilian within the savegame. */
+static const SaveLoad _civilian_desc[] = {
+	SaveLoad::Variable<VarFileType::U16>("town", SLE_OBJECT_ADDRESS(Civilian, town)),
+	SaveLoad::Variable<VarFileType::U8>("state", SLE_OBJECT_ADDRESS(Civilian, state)),
+	SaveLoad::Variable<VarFileType::U8>("look", SLE_OBJECT_ADDRESS(Civilian, look)),
+	SaveLoad::Variable<VarFileType::U8>("direction", SLE_OBJECT_ADDRESS(Civilian, direction)),
+	SaveLoad::Variable<VarFileType::U8>("hp", SLE_OBJECT_ADDRESS(Civilian, hp)),
+	SaveLoad::Variable<VarFileType::I8>("lane", SLE_OBJECT_ADDRESS(Civilian, lane)),
+	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(Civilian, x)),
+	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(Civilian, y)),
+	SaveLoad::Variable<VarFileType::I32>("tx", SLE_OBJECT_ADDRESS(Civilian, tx)),
+	SaveLoad::Variable<VarFileType::I32>("ty", SLE_OBJECT_ADDRESS(Civilian, ty)),
+	SaveLoad::Variable<VarFileType::U32>("from", SLE_OBJECT_ADDRESS(Civilian, from)),
+	SaveLoad::Variable<VarFileType::U32>("house", SLE_OBJECT_ADDRESS(Civilian, house)),
+	SaveLoad::Variable<VarFileType::U16>("timer", SLE_OBJECT_ADDRESS(Civilian, timer)),
+	SaveLoad::Variable<VarFileType::I32>("danger_x", SLE_OBJECT_ADDRESS(Civilian, danger_x)),
+	SaveLoad::Variable<VarFileType::I32>("danger_y", SLE_OBJECT_ADDRESS(Civilian, danger_y)),
 };
 
 /** Description of the damage of a house within the savegame. */
@@ -152,6 +175,30 @@ struct RTSSChunkHandler : ChunkHandler {
 	}
 };
 
+/** Civilians. */
+struct RTSCChunkHandler : ChunkHandler {
+	RTSCChunkHandler() : ChunkHandler("RTSC", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_civilian_desc);
+		for (Civilian *c : Civilian::Iterate()) {
+			SlSetArrayIndex(c->index);
+			SlObject(c, _civilian_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_civilian_desc);
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			Civilian *c = Civilian::CreateAtIndex(CivilianID(index));
+			SlObject(c, slt);
+		}
+	}
+};
+
 /** Damage of houses. */
 struct RTSHChunkHandler : ChunkHandler {
 	RTSHChunkHandler() : ChunkHandler("RTSH", ChunkType::Table) {}
@@ -181,11 +228,13 @@ static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
 static const RTSHChunkHandler RTSH;
+static const RTSCChunkHandler RTSC;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
 	RTSS,
 	RTSH,
+	RTSC,
 };
 
 /**

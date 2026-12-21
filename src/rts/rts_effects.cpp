@@ -21,6 +21,7 @@
 #include "../viewport_func.h"
 #include "../zoom_func.h"
 #include "../network/network.h"
+#include "rts_civilian.h"
 #include "rts_effects.h"
 #include "rts_gui.h"
 #include "rts_sprites.h"
@@ -51,6 +52,7 @@ struct RtsEffect {
 	RtsEffectType type; ///< Kind of effect.
 	uint8_t variant = 0; ///< Direction of a body, variant of a blood pool.
 	PaletteID pal = PAL_NONE; ///< Palette (company colour of a body).
+	SpriteID sprite = 0; ///< First sprite of a falling soldier or civilian (direction 0, frame 0).
 	uint16_t delay = 0; ///< Ticks before it appears.
 	uint16_t age = 0; ///< Ticks since it appeared.
 	int32_t x = 0; ///< X in RTS units (start of a tracer).
@@ -231,14 +233,15 @@ void RtsAddImpact(RtsEffectType type, int32_t x, int32_t y, uint16_t delay)
 }
 
 /**
- * Show a soldier falling, and his body and blood afterwards.
+ * Show somebody falling, and the body and blood afterwards.
  * @param x X in RTS units.
  * @param y Y in RTS units.
- * @param dir Direction the soldier looked.
- * @param owner Owner of the soldier, for the colour of the uniform.
+ * @param dir Direction the person looked.
+ * @param sprite First sprite of the falling person (direction 0, frame 0).
+ * @param pal Palette of the clothes.
  * @param delay Ticks until it shows.
  */
-void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay)
+static void RtsAddFallingPerson(int32_t x, int32_t y, Direction dir, SpriteID sprite, PaletteID pal, uint16_t delay)
 {
 	if (!RtsShowEffects()) return;
 
@@ -275,9 +278,38 @@ void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay
 	body.y = y;
 	body.z = z;
 	body.variant = static_cast<uint8_t>(to_underlying(dir) & 7);
-	body.pal = RtsGetOwnerPalette(owner);
+	body.sprite = sprite;
+	body.pal = pal;
 	body.delay = delay;
 	RtsAddEffect(std::move(body));
+}
+
+/**
+ * Show a soldier falling, and his body and blood afterwards.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @param dir Direction the soldier looked.
+ * @param owner Owner of the soldier, for the colour of the uniform.
+ * @param delay Ticks until it shows.
+ */
+void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay)
+{
+	if (!RtsShowEffects()) return;
+	RtsAddFallingPerson(x, y, dir, SPR_RTS_DYING, RtsGetOwnerPalette(owner), delay);
+}
+
+/**
+ * Show a civilian falling, and the body and blood afterwards.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @param dir Direction the civilian looked.
+ * @param look Look of the civilian (body and clothes).
+ * @param delay Ticks until it shows.
+ */
+void RtsAddCivilianBody(int32_t x, int32_t y, Direction dir, uint8_t look, uint16_t delay)
+{
+	if (!RtsShowEffects()) return;
+	RtsAddFallingPerson(x, y, dir, SPR_RTS_CIVILIAN_DYING + (look & 1) * 8 * RTS_DYING_FRAMES, RtsGetCivilianPalette(look), delay);
 }
 
 /** Remove all effects, e.g. when another game is loaded. */
@@ -354,7 +386,7 @@ void RtsEffectsAddToViewport(const DrawPixelInfo *dpi)
 			case RtsEffectType::Body: {
 				uint frame = std::min<uint>(e.age / RTS_DYING_FRAME_TICKS, RTS_DYING_FRAMES - 1);
 				const SpriteBounds &bounds = (frame == RTS_DYING_FRAMES - 1) ? body_bounds : standing_bounds;
-				AddSortableSpriteToDraw(SPR_RTS_DYING + e.variant * RTS_DYING_FRAMES + frame, e.pal, wx, wy, e.z, bounds);
+				AddSortableSpriteToDraw(e.sprite + e.variant * RTS_DYING_FRAMES + frame, e.pal, wx, wy, e.z, bounds);
 				break;
 			}
 

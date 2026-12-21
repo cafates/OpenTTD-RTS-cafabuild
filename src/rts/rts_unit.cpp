@@ -30,6 +30,7 @@
 #include "../zoom_func.h"
 #include "../timer/timer_game_tick.h"
 #include "rts_unit.h"
+#include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_effects.h"
 #include "rts_pathfind.h"
@@ -133,7 +134,7 @@ static Point RtsDirectionVector(Direction dir)
  * @param dy Movement along Y.
  * @return The new direction.
  */
-static Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
+Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
 {
 	if (dx == 0 && dy == 0) return cur;
 
@@ -391,12 +392,13 @@ Point Squad::GetFormationSpot(uint slot) const
 }
 
 /**
- * Does the squad stand in a firing line? It does when it stands still and fights an enemy squad.
+ * Does the squad stand in a firing line? It does when it stands still and fights an enemy squad,
+ * or was ordered to shoot at a civilian or a house.
  * @return \c true if in a firing line.
  */
 bool Squad::IsInFiringLine() const
 {
-	return this->state == SquadState::Idle && Squad::IsValidID(this->enemy);
+	return this->state == SquadState::Idle && (Squad::IsValidID(this->enemy) || this->fire_civ != CivilianID::Invalid() || this->fire_tile != INVALID_TILE);
 }
 
 /**
@@ -626,6 +628,7 @@ void Squad::Tick()
 
 	this->UpdateEnemy();
 	this->FollowTarget();
+	RtsSquadFollowFireOrder(this);
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
@@ -670,6 +673,7 @@ void RtsGameTick()
 		sq->Tick();
 	}
 	RtsRemoveDeadSoldiers();
+	RtsCivilianTick();
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) RtsCombatDailyLoop();
 	RtsEffectsTick();
 }
@@ -682,7 +686,7 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0 && _rts_house_damage.empty()) return 0;
+	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -709,6 +713,8 @@ uint32_t RtsSyncChecksum()
 		mix(to_underlying(sq->weapon));
 		mix(sq->target.base());
 		mix(sq->enemy.base());
+		mix(sq->fire_civ.base());
+		mix(sq->fire_tile.base());
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -722,7 +728,7 @@ uint32_t RtsSyncChecksum()
 		mix(s->cooldown);
 		mix(s->target.base());
 	}
-	return RtsCombatChecksum(hash);
+	return RtsCivilianChecksum(RtsCombatChecksum(hash));
 }
 
 /**
@@ -770,6 +776,7 @@ void RtsAfterLoad()
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();
 	}
+	RtsCivilianAfterLoad();
 	RtsClearEffects();
 
 	for (Soldier *s : Soldier::Iterate()) {

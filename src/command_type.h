@@ -385,6 +385,7 @@ enum class Commands : uint8_t {
 	RtsMoveSquad, ///< order a squad to walk somewhere
 	RtsRemoveSquad, ///< remove a squad
 	RtsAttackSquad, ///< order a squad to attack an enemy squad
+	RtsFireAt, ///< order a squad to shoot at a civilian or a house
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

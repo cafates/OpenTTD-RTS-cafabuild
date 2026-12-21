@@ -82,6 +82,8 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	std::vector<SoldierID> soldiers{}; ///< The soldiers, in formation order.
 	SquadID target = SquadID::Invalid(); ///< The enemy squad the squad was ordered to attack.
 	SquadID enemy = SquadID::Invalid(); ///< The enemy squad it fights now: the target, or the nearest enemy in range.
+	CivilianID fire_civ = CivilianID::Invalid(); ///< The civilian the squad was ordered to shoot at (Shift + right click).
+	TileIndex fire_tile = INVALID_TILE; ///< Northern tile of the house the squad was ordered to shoot at (Shift + right click).
 
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
@@ -119,6 +121,7 @@ inline bool RtsAreEnemies(Owner a, Owner b)
 int64_t RtsDistanceSquared(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 uint64_t RtsIntSqrt(uint64_t num);
 Direction RtsVectorToDirection(int64_t dx, int64_t dy);
+Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy);
 TileIndex RtsTileAt(int32_t x, int32_t y);
 int32_t RtsGroundHeight(int32_t x, int32_t y);
 Point RtsToScreen(int32_t x, int32_t y, int32_t height);

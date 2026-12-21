@@ -13,7 +13,8 @@
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
  *  - right click (without dragging): send the selected squads there;
- *  - right click on an enemy soldier: the selected squads attack his squad.
+ *  - right click on an enemy soldier: the selected squads attack his squad;
+ *  - Shift + right click on a civilian or a house: the selected squads shoot at it on purpose.
  *    Dragging with the right button still scrolls the map as usual, but only once the
  *    mouse moved a few pixels: a shaky click does not move the map and still gives the order.
  */
@@ -27,12 +28,14 @@
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../palette_func.h"
+#include "../tile_map.h"
 #include "../tilehighlight_type.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
 #include "../zoom_func.h"
 #include "rts_gui.h"
+#include "rts_civilian.h"
 #include "rts_unit.h"
 #include "rts_cmd.h"
 #include "rts_pathfind.h"
@@ -128,6 +131,28 @@ static std::tuple<int, int, int> RtsAttackMarkerPos(const Squad *sq)
 }
 
 /**
+ * Position of the attack marker above the civilian or house a squad was ordered to shoot at, in world pixels.
+ * @param sq The squad.
+ * @return World coordinates (x, y, ground z), or std::nullopt without such an order.
+ */
+static std::optional<std::tuple<int, int, int>> RtsFireMarkerPos(const Squad *sq)
+{
+	const Civilian *c = Civilian::GetIfValid(sq->fire_civ);
+	if (c != nullptr && c->IsVisible()) {
+		int wx = c->WorldX();
+		int wy = c->WorldY();
+		return std::make_tuple(wx, wy, GetSlopePixelZ(Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE), Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE)));
+	}
+	if (sq->fire_tile != INVALID_TILE && sq->fire_tile < Map::Size() && IsTileType(sq->fire_tile, TileType::House)) {
+		/* Above the house: higher, so it is not hidden by the building. */
+		int wx = TileX(sq->fire_tile) * TILE_SIZE + TILE_SIZE / 2;
+		int wy = TileY(sq->fire_tile) * TILE_SIZE + TILE_SIZE / 2;
+		return std::make_tuple(wx, wy, GetSlopePixelZ(wx, wy) + 16);
+	}
+	return std::nullopt;
+}
+
+/**
  * Redraw the destination flag and the attack marker of a squad.
  * @param sq The squad.
  */
@@ -142,6 +167,12 @@ static void RtsMarkDestDirty(const Squad *sq)
 	const Squad *target = Squad::GetIfValid(sq->target);
 	if (target != nullptr) {
 		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
+		Point pt = RemapCoords(wx, wy, wz + RTS_ATTACK_MARKER_HEIGHT);
+		MarkAllViewportsDirty(pt.x - 8 * RTS_ZB, pt.y - 8 * RTS_ZB, pt.x + 8 * RTS_ZB, pt.y + 8 * RTS_ZB);
+	}
+	auto fire = RtsFireMarkerPos(sq);
+	if (fire.has_value()) {
+		auto [wx, wy, wz] = *fire;
 		Point pt = RemapCoords(wx, wy, wz + RTS_ATTACK_MARKER_HEIGHT);
 		MarkAllViewportsDirty(pt.x - 8 * RTS_ZB, pt.y - 8 * RTS_ZB, pt.x + 8 * RTS_ZB, pt.y + 8 * RTS_ZB);
 	}
@@ -227,11 +258,6 @@ void RtsOnSquadOrderChanged(const Squad *sq)
  */
 void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 {
-	if (Soldier::GetNumItems() == 0) {
-		RtsEffectsAddToViewport(dpi);
-		return;
-	}
-
 	const int l = dpi->left;
 	const int t = dpi->top;
 	const int r = dpi->left + dpi->width;
@@ -239,6 +265,29 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 
 	/* The box is one world pixel behind the soldier, so it sorts well against buildings. */
 	static const SpriteBounds bounds{{-1, -1, 0}, {2, 2, 10}, {1, 1, 0}};
+
+	for (const Civilian *c : Civilian::Iterate()) {
+		if (!c->IsVisible()) continue;
+		if (c->coord.right < l || c->coord.left > r || c->coord.bottom < t || c->coord.top > b) continue;
+
+		uint frame = 0;
+		if (c->moving) {
+			frame = c->state == CivilianState::Fleeing
+				? RTS_CIVILIAN_RUN_FRAME + (c->anim / 3) % RTS_CIVILIAN_WALK_FRAMES
+				: 1 + (c->anim / 5) % RTS_CIVILIAN_WALK_FRAMES;
+		}
+		SpriteID image = SPR_RTS_CIVILIAN + ((c->IsWoman() ? 8 : 0) + to_underlying(c->direction)) * RTS_CIVILIAN_FRAMES + frame;
+		int wx = c->WorldX();
+		int wy = c->WorldY();
+		Point base = RemapCoords(wx, wy, c->z);
+		Point shift = { c->screen.x - base.x, c->screen.y - base.y };
+		AddSortableSpriteToDrawShifted(image, RtsGetCivilianPalette(c->look), wx, wy, c->z, bounds, shift);
+	}
+
+	if (Soldier::GetNumItems() == 0) {
+		RtsEffectsAddToViewport(dpi);
+		return;
+	}
 
 	for (const Soldier *s : Soldier::Iterate()) {
 		if (s->coord.right < l || s->coord.left > r || s->coord.bottom < t || s->coord.top > b) continue;
@@ -286,15 +335,21 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		AddSortableSpriteToDraw(SPR_RTS_DEST_FLAG, GetCompanyPalette(sq->owner), wx, wy, wz, flag_bounds);
 	}
 
-	/* Markers above the squads that the selected squads attack. */
+	/* Markers above the squads, civilians and houses that the selected squads attack. */
 	static const SpriteBounds marker_bounds{{0, 0, RTS_ATTACK_MARKER_HEIGHT}, {1, 1, 1}, {}};
 	for (SquadID id : _rts_selection) {
 		const Squad *sq = Squad::GetIfValid(id);
 		if (!RtsIsOwnSquad(sq)) continue;
+		std::optional<std::tuple<int, int, int>> pos;
 		const Squad *target = Squad::GetIfValid(sq->target);
-		if (target == nullptr) continue;
+		if (target != nullptr) {
+			pos = RtsAttackMarkerPos(target);
+		} else {
+			pos = RtsFireMarkerPos(sq);
+		}
+		if (!pos.has_value()) continue;
 
-		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
+		auto [wx, wy, wz] = *pos;
 		Point pt = RemapCoords(wx, wy, wz + RTS_ATTACK_MARKER_HEIGHT);
 		if (pt.x + 8 * RTS_ZB < l || pt.x - 8 * RTS_ZB > r || pt.y + 8 * RTS_ZB < t || pt.y - 8 * RTS_ZB > b) continue;
 		AddSortableSpriteToDraw(SPR_RTS_ATTACK_MARKER, PAL_NONE, wx, wy, wz, marker_bounds);
@@ -433,6 +488,62 @@ static const Soldier *RtsFindSoldierAt(const Viewport &vp, int x, int y, bool en
 }
 
 /**
+ * Find a civilian under a screen position.
+ * @param vp The viewport.
+ * @param x Screen X.
+ * @param y Screen Y.
+ * @return The civilian closest to the position, or \c nullptr.
+ */
+static const Civilian *RtsFindCivilianAt(const Viewport &vp, int x, int y)
+{
+	Point p = RtsScreenToViewport(vp, x, y);
+	int margin = ScaleByZoom(3, vp.zoom);
+
+	const Civilian *best = nullptr;
+	int best_dist = INT_MAX;
+	for (const Civilian *c : Civilian::Iterate()) {
+		if (!c->IsVisible()) continue;
+		const Point &pt = c->screen;
+		int left = pt.x - 3 * RTS_ZB - margin;
+		int right = pt.x + 4 * RTS_ZB + margin;
+		int top = pt.y - 12 * RTS_ZB - margin;
+		int bottom = pt.y + 1 * RTS_ZB + margin;
+		if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
+
+		int dist = std::abs(p.x - pt.x) + std::abs(p.y - (pt.y - 6 * RTS_ZB));
+		if (dist < best_dist) {
+			best = c;
+			best_dist = dist;
+		}
+	}
+	return best;
+}
+
+/**
+ * Find a house under a screen position. A click on the walls of a house lands on the ground
+ * behind it, so the tiles in front of the clicked ground tile are tried too.
+ * @param vp The viewport.
+ * @param x Screen X.
+ * @param y Screen Y.
+ * @return A tile of the house, or INVALID_TILE.
+ */
+static TileIndex RtsFindHouseAt(const Viewport &vp, int x, int y)
+{
+	Point pt = TranslateXYToTileCoord(vp, x, y);
+	if (pt.x < 0 || pt.y < 0) return INVALID_TILE;
+	TileIndex ground = TileVirtXY(pt.x, pt.y);
+	static const std::array<std::pair<int, int>, 5> in_front = {{ {0, 0}, {1, 1}, {1, 0}, {0, 1}, {2, 2} }};
+	for (auto [dx, dy] : in_front) {
+		uint tx = TileX(ground) + dx;
+		uint ty = TileY(ground) + dy;
+		if (tx > Map::MaxX() || ty > Map::MaxY()) continue;
+		TileIndex tile = TileXY(tx, ty);
+		if (IsTileType(tile, TileType::House)) return tile;
+	}
+	return INVALID_TILE;
+}
+
+/**
  * Left click in a viewport. Selects the squad of a clicked soldier.
  * @param vp The viewport.
  * @param x Screen X.
@@ -525,6 +636,18 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 			Command<Commands::RtsAttackSquad>::Post(STR_ERROR_RTS_CAN_T_ATTACK, id, enemy->squad);
 		}
 		return;
+	}
+
+	/* Shift: shoot at a civilian or a house on purpose. */
+	if (_shift_pressed) {
+		const Civilian *civ = RtsFindCivilianAt(vp, x, y);
+		TileIndex house = civ == nullptr ? RtsFindHouseAt(vp, x, y) : INVALID_TILE;
+		if (civ != nullptr || house != INVALID_TILE) {
+			for (SquadID id : squads) {
+				Command<Commands::RtsFireAt>::Post(STR_ERROR_RTS_CAN_T_SHOOT, id, civ == nullptr ? CivilianID::Invalid() : civ->index, house);
+			}
+			return;
+		}
 	}
 
 	Point pt = TranslateXYToTileCoord(vp, x, y);

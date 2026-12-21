@@ -29,6 +29,7 @@
 #include "../core/random_func.hpp"
 #include "../clear_map.h"
 #include "../command_type.h"
+#include "../debug.h"
 #include "../company_base.h"
 #include "../company_func.h"
 #include "../effectvehicle_func.h"
@@ -52,6 +53,7 @@
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../timer/timer_game_tick.h"
+#include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_effects.h"
 #include "rts_gui.h"
@@ -90,6 +92,8 @@ static constexpr uint RTS_RETARGET_INTERVAL = 32;
 static constexpr uint16_t RTS_AIM_TICKS = 15;
 /** Time a soldier waits when a friend stands in the line of fire, in ticks. */
 static constexpr uint16_t RTS_BLOCKED_WAIT_TICKS = 10;
+/** A squad ordered to shoot at a civilian or a house checks this often (in ticks) whether it can shoot or must walk closer. */
+static constexpr uint RTS_FIRE_ORDER_THINK_INTERVAL = 8;
 
 /** Damage a road vehicle takes before it is destroyed (from full reliability). */
 static constexpr uint RTS_ROAD_VEHICLE_HP = 160;
@@ -209,8 +213,9 @@ static uint RtsHouseHitPoints(const HouseSpec *hs)
  * @param tile Any tile of the house.
  * @param damage Damage of the bullet.
  * @param shooter Owner of the soldier who shot.
+ * @param deliberate Was the squad ordered to shoot at this house? Matters for the people hiding in it.
  */
-static void RtsDamageHouse(TileIndex tile, uint damage, Owner shooter)
+static void RtsDamageHouse(TileIndex tile, uint damage, Owner shooter, bool deliberate)
 {
 	if (!IsTileType(tile, TileType::House)) return;
 
@@ -242,6 +247,7 @@ static void RtsDamageHouse(TileIndex tile, uint damage, Owner shooter)
 	ChangeTownRating(t, -hs->remove_rating_decrease, RATING_HOUSE_MINIMUM, DoCommandFlag::Execute);
 	rating_company.Restore();
 	ClearTownHouse(t, north);
+	RtsCiviliansHouseCollapsed(tiles, shooter, deliberate);
 
 	for (TileIndex ruin : tiles) {
 		if (!IsTileType(ruin, TileType::Clear)) continue;
@@ -374,6 +380,68 @@ static void RtsDamageVehicle(Vehicle *v, uint damage)
 }
 
 /* ---------------------------------------------------------------------------------------------- */
+/* Orders to shoot at a civilian or a house (Shift + right click)                                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Northern tile of a house, which identifies the whole house.
+ * @param tile Any tile of the house.
+ * @return The northern tile.
+ */
+static TileIndex RtsHouseNorthTile(TileIndex tile)
+{
+	HouseID house = GetHouseType(tile);
+	return tile + GetHouseNorthPart(house);
+}
+
+/**
+ * Is a tile part of the house a squad was ordered to shoot at?
+ * @param sq The squad.
+ * @param tile The tile.
+ * @return \c true if the squad shoots at this house on purpose.
+ */
+static bool RtsIsFireOrderHouse(const Squad *sq, TileIndex tile)
+{
+	return sq->fire_tile != INVALID_TILE && IsTileType(tile, TileType::House) && RtsHouseNorthTile(tile) == sq->fire_tile;
+}
+
+/**
+ * Where to aim when a squad was ordered to shoot at a civilian or a house.
+ * At a house, everybody aims at the point of its walls closest to him, so a soldier next to the house can always hit it.
+ * @param sq The squad.
+ * @param from_x X of the soldier (or the squad) who aims, in RTS units.
+ * @param from_y Y of the soldier (or the squad) who aims, in RTS units.
+ * @param[out] x X of the point in RTS units.
+ * @param[out] y Y of the point in RTS units.
+ * @return \c false if there is no such order, or its target is gone (dead, hidden, collapsed).
+ */
+static bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y, int32_t &x, int32_t &y)
+{
+	if (sq->fire_civ != CivilianID::Invalid()) {
+		const Civilian *c = Civilian::GetIfValid(sq->fire_civ);
+		if (c == nullptr || !c->IsVisible()) return false;
+		x = c->x;
+		y = c->y;
+		return true;
+	}
+
+	if (sq->fire_tile == INVALID_TILE || !IsTileType(sq->fire_tile, TileType::House)) return false;
+	const TileIndex north = sq->fire_tile;
+	if (RtsHouseNorthTile(north) != north) return false; // Another house was built there.
+
+	const HouseSpec *hs = HouseSpec::Get(GetHouseType(north));
+	const int size_x = hs->building_flags.Any(BUILDING_2_TILES_X) ? 2 : 1;
+	const int size_y = hs->building_flags.Any(BUILDING_2_TILES_Y) ? 2 : 1;
+	/* Slightly inside the walls, so the point is on the tile of the house. */
+	constexpr int32_t INSET = RTS_TILE_UNITS / 8;
+	const int32_t x0 = TileX(north) * RTS_TILE_UNITS + INSET;
+	const int32_t y0 = TileY(north) * RTS_TILE_UNITS + INSET;
+	x = Clamp(from_x, x0, x0 + size_x * RTS_TILE_UNITS - 2 * INSET);
+	y = Clamp(from_y, y0, y0 + size_y * RTS_TILE_UNITS - 2 * INSET);
+	return true;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
 /* Shooting                                                                                         */
 /* ---------------------------------------------------------------------------------------------- */
 
@@ -382,6 +450,7 @@ struct RtsBulletHit {
 	enum class Kind : uint8_t {
 		Ground, ///< Nothing: fell to the ground at the end of its flight.
 		Soldier, ///< A soldier.
+		Civilian, ///< A civilian.
 		House, ///< A town house.
 		Solid, ///< Another building.
 		Trees, ///< Stopped by trees.
@@ -392,6 +461,7 @@ struct RtsBulletHit {
 	Soldier *soldier = nullptr; ///< The soldier that was hit.
 	Vehicle *vehicle = nullptr; ///< The vehicle that was hit.
 	TileIndex tile = INVALID_TILE; ///< The tile that was hit.
+	Civilian *civilian = nullptr; ///< The civilian that was hit.
 };
 
 /**
@@ -420,6 +490,20 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 		hit.kind = RtsBulletHit::Kind::Soldier;
 		hit.dist = along;
 		hit.soldier = o;
+	}
+
+	/* Civilians in the street are hit just the same. */
+	for (Civilian *c : Civilian::Iterate()) {
+		if (!c->IsVisible()) continue;
+		const int64_t px = c->x - sx;
+		const int64_t py = c->y - sy;
+		const int64_t along = (px * vx + py * vy) / 1024;
+		if (along <= RTS_SUBPIXELS || along >= hit.dist) continue;
+		if (std::abs(px * vy - py * vx) / 1024 >= RTS_HIT_RADIUS) continue;
+		hit.kind = RtsBulletHit::Kind::Civilian;
+		hit.dist = along;
+		hit.soldier = nullptr;
+		hit.civilian = c;
 	}
 
 	/* Buildings, trees and vehicles before that. */
@@ -462,13 +546,14 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
  * Is there a soldier of the shooter's side close to the line of fire?
  * @param owner The shooter's side.
  * @param s The shooter.
- * @param t The target.
+ * @param tx X of the target in RTS units.
+ * @param ty Y of the target in RTS units.
  * @return \c true if the shooter should not fire.
  */
-static bool RtsFriendInLineOfFire(Owner owner, const Soldier *s, const Soldier *t)
+static bool RtsFriendInLineOfFire(Owner owner, const Soldier *s, int32_t tx, int32_t ty)
 {
-	const int64_t dx = t->x - s->x;
-	const int64_t dy = t->y - s->y;
+	const int64_t dx = tx - s->x;
+	const int64_t dy = ty - s->y;
 	const int64_t len = static_cast<int64_t>(RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
 	if (len == 0) return false;
 
@@ -554,16 +639,17 @@ bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s)
 }
 
 /**
- * Fire one bullet at a target.
+ * Fire one bullet at a point.
  * @param sq The shooter's squad.
  * @param s The shooter.
- * @param t The target.
+ * @param tx X of the target in RTS units.
+ * @param ty Y of the target in RTS units.
  * @param wi The shooter's weapon.
  */
-static void RtsShoot(const Squad *sq, Soldier *s, const Soldier *t, const RtsWeaponInfo &wi)
+static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const RtsWeaponInfo &wi)
 {
-	const int64_t dx = t->x - s->x;
-	const int64_t dy = t->y - s->y;
+	const int64_t dx = tx - s->x;
+	const int64_t dy = ty - s->y;
 	const int64_t len = std::max<int64_t>(1, RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
 
 	/* Aiming error: the sum of two random numbers, so small errors are more common than large ones. */
@@ -593,8 +679,13 @@ static void RtsShoot(const Squad *sq, Soldier *s, const Soldier *t, const RtsWea
 			RtsAddImpact(RtsEffectType::BloodSpurt, hit.soldier->x, hit.soldier->y, travel);
 			break;
 
+		case RtsBulletHit::Kind::Civilian:
+			RtsAddImpact(RtsEffectType::BloodSpurt, hit.civilian->x, hit.civilian->y, travel);
+			RtsHitCivilian(hit.civilian, damage, sq->owner, hit.civilian->index == sq->fire_civ, s->x, s->y);
+			break;
+
 		case RtsBulletHit::Kind::House:
-			RtsDamageHouse(hit.tile, damage, sq->owner);
+			RtsDamageHouse(hit.tile, damage, sq->owner, RtsIsFireOrderHouse(sq, hit.tile));
 			RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
 			break;
 
@@ -614,9 +705,54 @@ static void RtsShoot(const Squad *sq, Soldier *s, const Soldier *t, const RtsWea
 	}
 
 	RtsAddTracer(s->x, s->y, ex, ey);
+	RtsCiviliansHearShot(s->x, s->y, ex, ey);
 	s->aim_dir = RtsVectorToDirection(dx, dy) == Direction::Invalid ? s->direction : RtsVectorToDirection(dx, dy);
 	s->fire_anim = 6;
 	s->MarkDirty();
+}
+
+/**
+ * Count a shot of a soldier: the next shot of the burst comes soon, after the burst he reloads.
+ * @param s The soldier.
+ * @param wi His weapon.
+ */
+static void RtsAfterShot(Soldier *s, const RtsWeaponInfo &wi)
+{
+	if (s->burst_left == 0) s->burst_left = wi.burst;
+	s->burst_left--;
+	if (s->burst_left > 0) {
+		s->cooldown = wi.burst_gap;
+	} else {
+		s->cooldown = static_cast<uint16_t>(wi.reload + RandomRange(wi.reload_random + 1));
+	}
+}
+
+/**
+ * A soldier without an enemy to shoot at carries out the order of his squad to shoot at a civilian or a house.
+ * @param sq The soldier's squad.
+ * @param s The soldier.
+ * @param wi The soldier's weapon.
+ * @return \c true if the soldier is busy with that order (shooting or waiting for the next shot).
+ */
+static bool RtsSoldierShootAtOrder(const Squad *sq, Soldier *s, const RtsWeaponInfo &wi)
+{
+	if (sq->fire_civ == CivilianID::Invalid() && sq->fire_tile == INVALID_TILE) return false;
+
+	int32_t ax, ay;
+	if (!RtsGetFireOrderPoint(sq, s->x, s->y, ax, ay)) return false;
+	if (RtsDistanceSquared(s->x, s->y, ax, ay) > static_cast<int64_t>(wi.range) * wi.range) return false;
+	if (s->cooldown > 0) return true;
+
+	if (!RtsHasLineOfFire(s->x, s->y, ax, ay) || RtsFriendInLineOfFire(sq->owner, s, ax, ay)) {
+		/* Cannot see it from here, or a friend is in the way: try again in a moment. */
+		s->cooldown = RTS_BLOCKED_WAIT_TICKS;
+		s->burst_left = 0;
+		return true;
+	}
+
+	RtsShoot(sq, s, ax, ay, wi);
+	RtsAfterShot(s, wi);
+	return true;
 }
 
 /**
@@ -648,6 +784,8 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 		s->target = t == nullptr ? SoldierID::Invalid() : t->index;
 	}
 
+	if (t == nullptr && RtsSoldierShootAtOrder(sq, s, wi)) return;
+
 	if (t == nullptr) {
 		s->burst_left = 0;
 		/* With nobody to shoot at, keep the soldier at a random point of his reload.
@@ -658,7 +796,7 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 	}
 	if (s->cooldown > 0) return;
 
-	if (RtsFriendInLineOfFire(sq->owner, s, t)) {
+	if (RtsFriendInLineOfFire(sq->owner, s, t->x, t->y)) {
 		/* Do not shoot through a friend: wait a little and try another target. */
 		s->cooldown = RTS_BLOCKED_WAIT_TICKS;
 		s->target = SoldierID::Invalid();
@@ -666,15 +804,8 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 		return;
 	}
 
-	RtsShoot(sq, s, t, wi);
-
-	if (s->burst_left == 0) s->burst_left = wi.burst;
-	s->burst_left--;
-	if (s->burst_left > 0) {
-		s->cooldown = wi.burst_gap;
-	} else {
-		s->cooldown = static_cast<uint16_t>(wi.reload + RandomRange(wi.reload_random + 1));
-	}
+	RtsShoot(sq, s, t->x, t->y, wi);
+	RtsAfterShot(s, wi);
 }
 
 /**
@@ -712,4 +843,68 @@ void RtsRemoveDeadSoldiers()
 	for (Soldier *s : Soldier::Iterate()) {
 		if (s->target != SoldierID::Invalid() && !Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();
 	}
+}
+
+/**
+ * Carry out an order to shoot at a civilian or a house: walk until the target is in range and
+ * a soldier can see it, then stand and shoot. The order ends when the target is dead, hidden or collapsed.
+ * Fighting enemy soldiers comes first.
+ * @param sq The squad.
+ */
+void RtsSquadFollowFireOrder(Squad *sq)
+{
+	if (sq->fire_civ == CivilianID::Invalid() && sq->fire_tile == INVALID_TILE) return;
+
+	int32_t ax, ay;
+	if (!RtsGetFireOrderPoint(sq, sq->x, sq->y, ax, ay)) {
+		RtsOnSquadOrderChanged(sq);
+		sq->fire_civ = CivilianID::Invalid();
+		sq->fire_tile = INVALID_TILE;
+		RtsOnSquadOrderChanged(sq);
+		return;
+	}
+	if (Squad::IsValidID(sq->enemy)) return;
+
+	if (sq->state == SquadState::Idle) sq->facing = RtsTurnTowards(sq->facing, ax - sq->x, ay - sq->y);
+	if ((TimerGameTick::counter + sq->index.base()) % RTS_FIRE_ORDER_THINK_INTERVAL != 0) return;
+
+	/* Close enough, and at least half of the soldiers can see the target: stand and shoot.
+	 * A person is a small target, so the squad comes closer than to a house. */
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(sq->weapon);
+	const int64_t stop_range = static_cast<int64_t>(wi.range) * (sq->fire_civ != CivilianID::Invalid() ? 2 : 3) / 4;
+	const int64_t range2 = static_cast<int64_t>(wi.range) * wi.range;
+	const TileIndex goal = RtsTileAt(ax, ay);
+	const bool close = DistanceMax(goal, sq->GetTile()) <= 1;
+	if (RtsDistanceSquared(sq->x, sq->y, ax, ay) <= stop_range * stop_range) {
+		uint alive = 0;
+		uint see = 0;
+		for (SoldierID id : sq->soldiers) {
+			const Soldier *s = Soldier::Get(id);
+			if (!s->IsAlive()) continue;
+			alive++;
+			int32_t sx, sy;
+			RtsGetFireOrderPoint(sq, s->x, s->y, sx, sy);
+			if (RtsDistanceSquared(s->x, s->y, sx, sy) <= range2 && RtsHasLineOfFire(s->x, s->y, sx, sy)) see++;
+		}
+		if (see > 0 && (see * 2 >= alive || close)) {
+			if (sq->state != SquadState::Idle) sq->Stop();
+			return;
+		}
+	}
+
+	/* Walk towards the target, following a civilian who runs away. Right next to it there is no better place. */
+	bool replan;
+	if (sq->state == SquadState::Idle) {
+		replan = !close;
+	} else {
+		replan = sq->state == SquadState::Moving && DistanceMax(goal, sq->dest) > 1;
+	}
+	if (!replan) return;
+
+	RtsOnSquadOrderChanged(sq);
+	sq->dest = goal;
+	sq->path.clear();
+	sq->path_pos = 0;
+	sq->state = SquadState::NeedPath;
+	RtsOnSquadOrderChanged(sq);
 }
