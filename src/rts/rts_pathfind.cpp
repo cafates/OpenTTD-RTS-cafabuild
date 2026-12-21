@@ -24,6 +24,7 @@
 #include "../road_map.h"
 #include "../station_map.h"
 #include "../object_map.h"
+#include "rts_type.h"
 #include "rts_pathfind.h"
 
 #include <queue>
@@ -33,6 +34,12 @@
 
 /** Maximum number of tiles the path finder looks at for one path. */
 static constexpr uint RTS_PATHFIND_MAX_NODES = 10000;
+/** Longest straight piece made by RtsSmoothPath(), in path tiles. Limits the work of smoothing a long path. */
+static constexpr uint RTS_SMOOTH_MAX_SKIP = 16;
+/** Distance between the points tested along a straight line, in RTS units (2 world pixels). */
+static constexpr int RTS_LINE_STEP = 32;
+/** Half width of the corridor that must be free along a straight line, in RTS units (3 world pixels). */
+static constexpr int RTS_LINE_MARGIN = 48;
 
 /**
  * Walking cost of a tile.
@@ -257,4 +264,95 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
 	}
 	std::reverse(path.begin(), path.end());
 	return path;
+}
+
+/**
+ * Tile below a position in RTS units, clamped to the map.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @return The tile.
+ */
+static TileIndex RtsTileAtUnits(int32_t x, int32_t y)
+{
+	int tx = Clamp(x / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxX()));
+	int ty = Clamp(y / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxY()));
+	return TileXY(tx, ty);
+}
+
+/**
+ * Can a squad walk in a straight line between two points?
+ * The line is tested with some width, so soldiers walking next to the line do not clip
+ * obstacles: the points along the line are tested with a small square around them.
+ * The square is smaller than a tile, so every tile it touches contains one of its corners.
+ * @param ax Start X in RTS units.
+ * @param ay Start Y in RTS units.
+ * @param bx End X in RTS units.
+ * @param by End Y in RTS units.
+ * @param start_tile Tile where the squad stands now; it is only required to be walkable.
+ * @param max_cost Highest tile cost allowed on the line, so a shortcut does not leave a road for worse ground.
+ * @return \c true if the line is free.
+ */
+static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, TileIndex start_tile, uint max_cost)
+{
+	int64_t dx = bx - ax;
+	int64_t dy = by - ay;
+	int64_t steps = std::max(std::abs(dx), std::abs(dy)) / RTS_LINE_STEP + 1;
+
+	for (int64_t i = 0; i <= steps; i++) {
+		int32_t px = ax + static_cast<int32_t>(dx * i / steps);
+		int32_t py = ay + static_cast<int32_t>(dy * i / steps);
+		for (int corner = 0; corner < 4; corner++) {
+			int32_t cx = px + ((corner & 1) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
+			int32_t cy = py + ((corner & 2) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
+			TileIndex t = RtsTileAtUnits(cx, cy);
+			uint cost = RtsTileMoveCost(t);
+			if (cost == 0) return false;
+			if (cost > max_cost && t != start_tile) return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * Turn a path from the path finder (neighbouring tiles) into a few waypoints that can be
+ * walked in straight lines. Without this, a squad going at an angle other than the eight
+ * directions walks a zigzag from tile to tile and keeps changing direction.
+ * Waypoints are only skipped when the straight line is free of obstacles and crosses no
+ * ground more expensive than the skipped part of the path (so squads keep to roads).
+ * @param from_x Current X of the squad in RTS units.
+ * @param from_y Current Y of the squad in RTS units.
+ * @param[in,out] path The path; tiles are removed from it.
+ */
+void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path)
+{
+	if (path.size() < 2) return;
+
+	const TileIndex start_tile = RtsTileAtUnits(from_x, from_y);
+	auto centre = [](TileIndex t) {
+		return std::pair<int32_t, int32_t>{ static_cast<int32_t>(TileX(t)) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, static_cast<int32_t>(TileY(t)) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2 };
+	};
+
+	std::vector<TileIndex> result;
+	int32_t cx = from_x;
+	int32_t cy = from_y;
+	TileIndex cur_tile = start_tile;
+	size_t i = 0;
+	while (i < path.size()) {
+		/* Go as far along the path as a straight line allows. */
+		size_t best = i;
+		uint max_cost = RtsTileMoveCost(path[i]);
+		size_t last = std::min(path.size() - 1, i + RTS_SMOOTH_MAX_SKIP);
+		for (size_t j = i + 1; j <= last; j++) {
+			max_cost = std::max(max_cost, RtsTileMoveCost(path[j]));
+			auto [tx, ty] = centre(path[j]);
+			if (!RtsCanWalkStraight(cx, cy, tx, ty, cur_tile, max_cost)) break;
+			best = j;
+		}
+
+		result.push_back(path[best]);
+		std::tie(cx, cy) = centre(path[best]);
+		cur_tile = path[best];
+		i = best + 1;
+	}
+	path = std::move(result);
 }

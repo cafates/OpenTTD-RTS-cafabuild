@@ -61,6 +61,7 @@ inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, const Coord3D
 	AddSortableSpriteToDraw(image, pal, world.x, world.y, world.z, bounds, transparent, sub);
 }
 
+void AddSortableSpriteToDrawShifted(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, Point screen_offset); // OpenTTD RTS
 void StartSpriteCombine();
 void EndSpriteCombine();
 

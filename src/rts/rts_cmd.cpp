@@ -45,8 +45,7 @@ CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldi
 		/* Reserve the slots first: the formation depends on the size of the squad. */
 		sq->soldiers.resize(soldiers, SoldierID::Invalid());
 		for (uint8_t slot = 0; slot < soldiers; slot++) {
-			Point spot = sq->GetFormationSpot(slot);
-			if (!RtsIsTileWalkable(TileVirtXY(spot.x / RTS_SUBPIXELS, spot.y / RTS_SUBPIXELS))) spot = { cx, cy };
+			Point spot = sq->GetWalkableFormationSpot(slot);
 			Soldier *s = Soldier::Create(sq->index, slot, spot.x, spot.y);
 			s->direction = sq->facing;
 			sq->soldiers[slot] = s->index;

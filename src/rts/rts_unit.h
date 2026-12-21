@@ -35,7 +35,8 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	int32_t y = 0; ///< Y position in RTS units.
 
 	/* Drawing cache: not saved, not part of the simulation. */
-	int32_t z = 0; ///< Height of the ground below the soldier, in world pixels.
+	int32_t z = 0; ///< Height of the ground below the soldier, in whole world pixels (for sorting against other sprites).
+	Point screen{}; ///< Exact position of the feet in viewport coordinates, finer than a world pixel.
 	uint8_t anim = 0; ///< Walk animation counter.
 	bool moving = false; ///< Did the soldier move in the last tick?
 	Rect coord{INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN}; ///< Bounding box on screen (viewport coordinates), for redrawing and clicks.
@@ -64,23 +65,28 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	int32_t x = 0; ///< X of the formation centre in RTS units.
 	int32_t y = 0; ///< Y of the formation centre in RTS units.
 	TileIndex dest = INVALID_TILE; ///< Tile the squad was ordered to.
-	std::vector<TileIndex> path{}; ///< Tiles to walk through, the last one is the destination.
+	std::vector<TileIndex> path{}; ///< Tiles to walk through in straight lines (centre to centre), the last one is the destination.
 	uint16_t path_pos = 0; ///< Index in #path of the tile the squad walks to now.
+	int32_t seg_x = 0; ///< X where the current straight piece of the walk started, in RTS units.
+	int32_t seg_y = 0; ///< Y where the current straight piece of the walk started, in RTS units.
+	int32_t seg_done = 0; ///< Distance already walked on the current straight piece, in RTS units.
 	std::vector<SoldierID> soldiers{}; ///< The soldiers, in formation order.
 
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, int32_t x, int32_t y) :
-		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), x(x), y(y) {}
+		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), x(x), y(y), seg_x(x), seg_y(y) {}
 	~Squad();
 
 	TileIndex GetTile() const;
 	Point GetFormationSpot(uint slot) const;
+	Point GetWalkableFormationSpot(uint slot) const;
 	void Tick();
 	void MarkDirty() const;
 
 private:
 	void PlanPath();
 	void Advance();
+	void UpdateFacing();
 };
 
 void RtsGameTick();

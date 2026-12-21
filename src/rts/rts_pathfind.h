@@ -19,6 +19,7 @@ uint RtsTileMoveCost(TileIndex tile);
 int RtsWalkSpeed(TileIndex tile);
 TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
 std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to);
+void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path);
 
 /**
  * Can units walk on this tile?

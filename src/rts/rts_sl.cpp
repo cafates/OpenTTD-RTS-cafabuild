@@ -29,8 +29,9 @@
  * Version of the RTS savegame data.
  *  - 0: no RTS data (savegame from before M1 or from vanilla OpenTTD).
  *  - 1: M1, squads and soldiers.
+ *  - 2: squads walk in straight pieces: Squad::seg_x, Squad::seg_y, Squad::seg_done.
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 1;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 2;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -51,6 +52,9 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Vector<VarFileType::U32>("path", SLE_OBJECT_ADDRESS(Squad, path)),
 	SaveLoad::Variable<VarFileType::U16>("path_pos", SLE_OBJECT_ADDRESS(Squad, path_pos)),
 	SaveLoad::Vector<VarFileType::U32>("soldiers", SLE_OBJECT_ADDRESS(Squad, soldiers)),
+	SaveLoad::Variable<VarFileType::I32>("seg_x", SLE_OBJECT_ADDRESS(Squad, seg_x)),
+	SaveLoad::Variable<VarFileType::I32>("seg_y", SLE_OBJECT_ADDRESS(Squad, seg_y)),
+	SaveLoad::Variable<VarFileType::I32>("seg_done", SLE_OBJECT_ADDRESS(Squad, seg_done)),
 };
 
 /** Description of a soldier within the savegame. */
