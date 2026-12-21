@@ -11,11 +11,13 @@
 #include "../command_func.h"
 #include "../company_base.h"
 #include "../company_func.h"
+#include "../direction_func.h"
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../core/random_func.hpp"
 #include "rts_cmd.h"
 #include "rts_combat.h"
+#include "rts_cover.h"
 #include "rts_unit.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
@@ -96,6 +98,7 @@ CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex de
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag.
 		sq->target = SquadID::Invalid(); // A move order ends an attack.
+		sq->dig_tiles.clear(); // ... and digging.
 		sq->dest = dest;
 		sq->path.clear();
 		sq->path_pos = 0;
@@ -150,12 +153,59 @@ CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID ta
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
 		sq->target = target->index;
+		sq->dig_tiles.clear();
 		sq->enemy = target->index;
 		/* Walk towards the target; the squad stops by itself once it can shoot. */
 		sq->dest = target->GetTile();
 		sq->path.clear();
 		sq->path_pos = 0;
 		sq->state = SquadState::NeedPath;
+		RtsOnSquadOrderChanged(sq);
+	}
+
+	return CommandCost();
+}
+
+/**
+ * Order a squad to dig a trench where it stands: on the tile of its centre, and for bigger squads also on the
+ * tiles beside it, across the direction the squad looks. A walking squad stops first.
+ * @param flags Type of operation.
+ * @param squad_id The squad.
+ * @return The cost of this operation or an error.
+ */
+CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id)
+{
+	Squad *sq = Squad::GetIfValid(squad_id);
+	if (sq == nullptr) return CMD_ERROR;
+
+	CommandCost ret = RtsCheckSquadOwnership(sq);
+	if (ret.Failed()) return ret;
+
+	const TileIndex centre = sq->GetTile();
+	if (!RtsCanDigTrench(centre)) {
+		return CommandCost(RtsIsTrench(centre) ? STR_ERROR_RTS_ALREADY_TRENCH : STR_ERROR_RTS_CAN_T_DIG_HERE);
+	}
+
+	/* One tile per RTS_TRENCH_SPOTS soldiers: the centre, then alternately right and left of it. */
+	const uint wanted = (static_cast<uint>(sq->soldiers.size()) + RTS_TRENCH_SPOTS - 1) / RTS_TRENCH_SPOTS;
+	const TileIndexDiffC side = TileIndexDiffCByDir(ChangeDir(sq->facing, DirDiff::Right90));
+	std::vector<TileIndex> tiles = { centre };
+	for (int i = 1; tiles.size() < wanted && i <= 4; i++) {
+		const int dist = (i + 1) / 2 * (i % 2 == 1 ? 1 : -1);
+		const int tx = static_cast<int>(TileX(centre)) + side.x * dist;
+		const int ty = static_cast<int>(TileY(centre)) + side.y * dist;
+		if (tx < 0 || ty < 0 || tx > static_cast<int>(Map::MaxX()) || ty > static_cast<int>(Map::MaxY())) continue;
+		const TileIndex tile = TileXY(tx, ty);
+		if (RtsCanDigTrench(tile)) tiles.push_back(tile);
+	}
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		sq->target = SquadID::Invalid();
+		if (sq->state != SquadState::Idle) sq->Stop();
+		sq->ClearPosts();
+		sq->dig_tiles = std::move(tiles);
+		sq->dig_facing = sq->facing;
 		RtsOnSquadOrderChanged(sq);
 	}
 

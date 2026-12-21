@@ -21,7 +21,10 @@
 #include "../stdafx.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
+#include "../direction_func.h"
+#include "../map_func.h"
 #include "rts_combat.h"
+#include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_unit.h"
 
@@ -33,8 +36,9 @@
  *  - 1: M1, squads and soldiers.
  *  - 2: squads walk in straight pieces: Squad::seg_x, Squad::seg_y, Squad::seg_done.
  *  - 3: M2, fighting: weapons, hit points, targets (new fields), damage of houses (RTSH chunk).
+ *  - 4: cover: posts of soldiers, digging squads (new fields), trenches (RTST chunk).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 3;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 4;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -61,6 +65,9 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("weapon", SLE_OBJECT_ADDRESS(Squad, weapon)),
 	SaveLoad::Variable<VarFileType::U16>("target", SLE_OBJECT_ADDRESS(Squad, target)),
 	SaveLoad::Variable<VarFileType::U16>("enemy", SLE_OBJECT_ADDRESS(Squad, enemy)),
+	SaveLoad::Variable<VarFileType::Bool>("need_posts", SLE_OBJECT_ADDRESS(Squad, need_posts)),
+	SaveLoad::Vector<VarFileType::U32>("dig_tiles", SLE_OBJECT_ADDRESS(Squad, dig_tiles)),
+	SaveLoad::Variable<VarFileType::U8>("dig_facing", SLE_OBJECT_ADDRESS(Squad, dig_facing)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -74,6 +81,9 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("burst_left", SLE_OBJECT_ADDRESS(Soldier, burst_left)),
 	SaveLoad::Variable<VarFileType::U16>("cooldown", SLE_OBJECT_ADDRESS(Soldier, cooldown)),
 	SaveLoad::Variable<VarFileType::U32>("target", SLE_OBJECT_ADDRESS(Soldier, target)),
+	SaveLoad::Variable<VarFileType::Bool>("has_post", SLE_OBJECT_ADDRESS(Soldier, has_post)),
+	SaveLoad::Variable<VarFileType::I32>("post_x", SLE_OBJECT_ADDRESS(Soldier, post_x)),
+	SaveLoad::Variable<VarFileType::I32>("post_y", SLE_OBJECT_ADDRESS(Soldier, post_y)),
 };
 
 /** Description of the damage of a house within the savegame. */
@@ -81,6 +91,13 @@ static const SaveLoad _house_damage_desc[] = {
 	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsHouseDamage, tile)),
 	SaveLoad::Variable<VarFileType::U16>("house", SLE_OBJECT_ADDRESS(RtsHouseDamage, house)),
 	SaveLoad::Variable<VarFileType::U16>("damage", SLE_OBJECT_ADDRESS(RtsHouseDamage, damage)),
+};
+
+/** Description of a trench within the savegame. */
+static const SaveLoad _trench_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsTrench, tile)),
+	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(RtsTrench, work)),
+	SaveLoad::Variable<VarFileType::U8>("facing", SLE_OBJECT_ADDRESS(RtsTrench, facing)),
 };
 
 /** RTS savegame version. */
@@ -177,15 +194,44 @@ struct RTSHChunkHandler : ChunkHandler {
 	}
 };
 
+/** Trenches. */
+struct RTSTChunkHandler : ChunkHandler {
+	RTSTChunkHandler() : ChunkHandler("RTST", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_trench_desc);
+		int index = 0;
+		for (auto &[tile, t] : _rts_trenches) {
+			SlSetArrayIndex(index++);
+			SlObject(&t, _trench_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_trench_desc);
+		while (SlIterateArray() != -1) {
+			RtsTrench t;
+			SlObject(&t, slt);
+			if (t.tile >= Map::Size()) continue;
+			if (!IsValidDirection(t.facing)) t.facing = Direction::NE;
+			_rts_trenches[t.tile] = t;
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
 static const RTSHChunkHandler RTSH;
+static const RTSTChunkHandler RTST;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
 	RTSS,
 	RTSH,
+	RTST,
 };
 
 /**
@@ -198,6 +244,7 @@ struct RtsStateCleaner : PoolBase {
 	void CleanPool() override
 	{
 		_rts_house_damage.clear();
+		_rts_trenches.clear();
 		RtsClearEffects();
 	}
 };

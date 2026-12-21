@@ -22,10 +22,12 @@ CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldi
 CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest);
 CommandCost CmdRtsRemoveSquad(DoCommandFlags flags, SquadID squad_id);
 CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID target_id);
+CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id);
 
 DEF_CMD_TRAIT(Commands::RtsSpawnSquad, CmdRtsSpawnSquad, {}, CommandType::VehicleConstruction)
 DEF_CMD_TRAIT(Commands::RtsMoveSquad, CmdRtsMoveSquad, {}, CommandType::VehicleManagement)
 DEF_CMD_TRAIT(Commands::RtsRemoveSquad, CmdRtsRemoveSquad, {}, CommandType::VehicleConstruction)
 DEF_CMD_TRAIT(Commands::RtsAttackSquad, CmdRtsAttackSquad, {}, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsDigTrench, CmdRtsDigTrench, {}, CommandType::VehicleManagement)
 
 #endif /* RTS_CMD_H */
