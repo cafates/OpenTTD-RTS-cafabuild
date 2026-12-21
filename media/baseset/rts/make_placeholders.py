@@ -20,10 +20,17 @@ company colour range: OpenTTD recolours them to the owner's colour.
 
 Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     0           sprite count (pseudo sprite, loaded but unused)
-    1 .. 40     soldier: 8 directions (OpenTTD Direction order N, NE, E, SE, S, SW, W, NW)
-                x 5 frames (0 = standing, 1-4 = walking)
-    41          selection ring (drawn under a selected soldier)
-    42          destination flag (drawn at a selected squad's destination)
+    1 .. 168    soldiers: 3 weapons (rifle, smg, mg)
+                x 8 directions (OpenTTD Direction order N, NE, E, SE, S, SW, W, NW)
+                x 7 frames (0 = standing, 1-4 = walking, 5 = aiming, 6 = shooting)
+    169         selection ring (drawn under a selected soldier)
+    170         destination flag (drawn at a selected squad's destination)
+    171 .. 194  falling soldier: 8 directions x 3 frames (hit, falling, lying)
+    195 .. 197  blood pools (3 variants)
+    198 .. 199  blood spurt (2 frames)
+    200 .. 202  dust of a bullet hitting the ground (3 frames)
+    203 .. 204  spark of a bullet hitting a building or vehicle (2 frames)
+    205         attack marker (above an attacked squad)
 """
 
 import os
@@ -78,9 +85,25 @@ RIFLE = nearest((96, 64, 32))
 CC_DARK, CC_MID, CC_LIGHT = 199, 201, 203   # company colours
 RING = nearest((220, 252, 180))
 POLE = nearest((64, 56, 48))
+METAL = nearest((48, 48, 52))
+METAL_LIGHT = nearest((96, 96, 104))
+FLASH_WHITE = nearest((255, 255, 220))
+FLASH_YELLOW = nearest((255, 208, 48))
+FLASH_ORANGE = nearest((240, 128, 24))
+BLOOD = nearest((152, 8, 8))
+BLOOD_DARK = nearest((100, 0, 0))
+DUST = nearest((168, 152, 120))
+DUST_DARK = nearest((128, 112, 88))
+MARKER = nearest((236, 28, 28))
 
-SOLDIER_W, SOLDIER_H = 7, 12
-FEET_X, FEET_Y = 3, 11               # pixel that stands on the ground point
+WEAPONS = ['rifle', 'smg', 'mg']
+
+# The figure is drawn on a 7 x 12 grid (as in M1) inside a wider canvas,
+# so a weapon held to the side fits.
+FIG_W = 7
+SOLDIER_W, SOLDIER_H = 13, 12
+SHIFT_X = (SOLDIER_W - FIG_W) // 2
+FEET_X, FEET_Y = 3 + SHIFT_X, 11     # pixel that stands on the ground point
 
 # Screen-space facing of each OpenTTD direction (N is up on the screen).
 DIRECTIONS = [
@@ -89,12 +112,19 @@ DIRECTIONS = [
 ]
 
 
-def draw_soldier(facing, frame):
-    """Return a SOLDIER_W x SOLDIER_H list of rows with palette indices."""
+def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
+    """Return a SOLDIER_W x SOLDIER_H list of rows with palette indices.
+
+    frame: 0 standing, 1-4 walking, 5 aiming, 6 shooting.
+    pose: 'normal', or 'hit' (struck, leaning back) for the first dying frame.
+    """
     fx, fy = facing
     img = [[T] * SOLDIER_W for _ in range(SOLDIER_H)]
+    aiming = frame >= 5
+    walk_frame = frame if frame <= 4 else 0
 
     def px(x, y, c):
+        x += SHIFT_X
         if 0 <= x < SOLDIER_W and 0 <= y < SOLDIER_H:
             img[y][x] = c
 
@@ -102,12 +132,14 @@ def draw_soldier(facing, frame):
     back = (fy < 0)                 # looking away from the camera
     side = fx                       # -1 left, 0 centre, 1 right
 
-    # Legs: frames 1..4 are a walk cycle, frame 0 is standing.
-    stride = [0, 1, 0, -1, 0][frame]
-    lift = [0, 1, 0, 1, 0][frame]
+    # Legs: frames 1..4 are a walk cycle, the others stand.
+    stride = [0, 1, 0, -1, 0][walk_frame]
+    lift = [0, 1, 0, 1, 0][walk_frame]
     if profile:
         # Legs swing forwards/backwards along the facing direction.
         lx, rx = 3 - stride * side, 3 + stride * side
+        if aiming:
+            lx, rx = 3 - side, 3 + side   # firm stance
         for y in range(8, 11):
             px(lx, y, TROUSERS)
             px(rx, y, TROUSERS)
@@ -116,10 +148,14 @@ def draw_soldier(facing, frame):
     else:
         # Front/back view: legs apart, one lifted when walking.
         for i, x in enumerate((2, 4)):
-            up = lift if (i == (frame // 2) % 2) else 0
+            up = lift if (i == (walk_frame // 2) % 2) else 0
             for y in range(8, 11 - up):
                 px(x, y, TROUSERS)
             px(x, 11 - up, BOOTS)
+
+    # Upper body is one pixel back when hit.
+    hx = -side if pose == 'hit' else 0
+    hy = 1 if pose == 'hit' and side == 0 else 0
 
     # Torso in company colours, lit from the top-left.
     for y in range(4, 8):
@@ -129,45 +165,229 @@ def draw_soldier(facing, frame):
                 c = CC_LIGHT
             if x == 4 or y == 7:
                 c = CC_DARK
-            px(x, y, c)
+            px(x + hx, y, c)
+    if pose == 'hit':
+        px(3 + hx, 5, BLOOD)
 
-    # Arms swing opposite to the legs.
-    swing = stride if frame else 0
-    if profile:
-        ax = 3 + swing * side
-        px(ax, 5, CC_DARK)
-        px(ax, 6, SKIN_DARK)
+    def weapon_colours():
+        if weapon == 'rifle':
+            return RIFLE, METAL
+        return METAL, METAL_LIGHT
+
+    body_c, tip_c = weapon_colours()
+    length = {'rifle': 5, 'smg': 3, 'mg': 6}[weapon]
+
+    if aiming and pose == 'normal':
+        # Arms forward, weapon pointing where the soldier looks.
+        muzzle = None
+        if profile:
+            for k in range(1, length + 1):
+                px(3 + side * (1 + k), 5, body_c if k < length else tip_c)
+                if weapon == 'mg' and k < length - 1:
+                    px(3 + side * (1 + k), 6, METAL)
+            px(3 + side, 5, SKIN_DARK)
+            px(3 + side * 2, 6, SKIN_DARK)
+            if weapon == 'mg':
+                px(3 + side * (length - 1), 7, METAL)   # bipod
+            muzzle = (3 + side * (2 + length), 5)
+        elif fy > 0 and side != 0:
+            # Towards the camera, diagonally.
+            for k in range(1, length + 1):
+                px(3 + side * (1 + k), 5 + k // 2, body_c if k < length else tip_c)
+            px(3 + side, 5, SKIN_DARK)
+            muzzle = (3 + side * (2 + length), 5 + (length + 1) // 2)
+        elif fy < 0 and side != 0:
+            # Away from the camera, diagonally.
+            for k in range(1, length + 1):
+                px(3 + side * (1 + k), 5 - k // 2, body_c if k < length else tip_c)
+            px(3 + side, 5, SKIN_DARK)
+            muzzle = (3 + side * (2 + length), 5 - (length + 1) // 2)
+        elif fy > 0:
+            # Straight at the camera: a short stub in front of the chest.
+            px(3, 6, tip_c)
+            px(3, 5, body_c)
+            px(2, 6, SKIN_DARK)
+            px(4, 6, SKIN_DARK)
+            muzzle = (3, 7)
+        else:
+            # Straight away from the camera: the weapon is hidden by the body.
+            px(1, 5, SKIN_DARK)
+            px(5, 5, SKIN_DARK)
+            muzzle = (3, 2)
+        if frame == 6 and muzzle is not None:
+            mx, my = muzzle
+            px(mx, my, FLASH_WHITE)
+            for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if (ddx, ddy) != (-side, 0) or side == 0:
+                    px(mx + ddx, my + ddy, FLASH_YELLOW)
+            px(mx + (side if side else 1) * 2, my, FLASH_ORANGE)
     else:
-        px(1, 4 + (1 if swing > 0 else 0), CC_DARK)
-        px(1, 5 + (1 if swing > 0 else 0), SKIN_DARK)
-        px(5, 4 + (1 if swing < 0 else 0), CC_DARK)
-        px(5, 5 + (1 if swing < 0 else 0), SKIN_DARK)
+        # Arms swing opposite to the legs.
+        swing = stride if walk_frame else 0
+        if profile:
+            ax = 3 + swing * side + hx
+            px(ax, 5, CC_DARK)
+            px(ax, 6, SKIN_DARK)
+        else:
+            px(1 + hx, 4 + (1 if swing > 0 else 0), CC_DARK)
+            px(1 + hx, 5 + (1 if swing > 0 else 0), SKIN_DARK)
+            px(5 + hx, 4 + (1 if swing < 0 else 0), CC_DARK)
+            px(5 + hx, 5 + (1 if swing < 0 else 0), SKIN_DARK)
 
-    # Rifle slung over the shoulder, on the side away from the camera.
-    rx = 3 - side if side else 5
-    if profile:
-        rx = 3 - side
-    for y in range(1, 7):
-        px(rx + (1 if y < 3 and side == 0 else 0), y, RIFLE)
+        if pose == 'normal':
+            if weapon == 'smg':
+                # Held across the chest.
+                if profile:
+                    for k in range(0, 3):
+                        px(3 + side * k, 6, METAL if k < 2 else METAL_LIGHT)
+                else:
+                    px(2, 7, METAL)
+                    px(3, 6, METAL)
+                    px(4, 5, METAL_LIGHT)
+            else:
+                # Rifle or machine gun slung over the shoulder, away from the camera.
+                rx = 3 - side if side else 5
+                if profile:
+                    rx = 3 - side
+                top = 1 if weapon == 'rifle' else 2
+                for y in range(top, 7):
+                    px(rx + (1 if y < 3 and side == 0 else 0), y, body_c)
+                    if weapon == 'mg' and 2 < y < 6:
+                        px(rx + (1 if side == 0 else -side), y, METAL)
 
     # Head with helmet.
     for x in range(2, 5):
-        px(x, 0, HELMET)
-        px(x, 1, HELMET_LIGHT if x == 2 else HELMET)
-    px(1, 1, HELMET)
-    px(5, 1, HELMET)
+        px(x + hx, 0 + hy, HELMET)
+        px(x + hx, 1 + hy, HELMET_LIGHT if x == 2 else HELMET)
+    px(1 + hx, 1 + hy, HELMET)
+    px(5 + hx, 1 + hy, HELMET)
     for x in range(2, 5):
-        px(x, 2, SKIN)
-        px(x, 3, SKIN_DARK)
+        px(x + hx, 2 + hy, SKIN)
+        px(x + hx, 3 + hy, SKIN_DARK)
     if back:
         # Seen from behind: helmet and neck only.
         for x in range(2, 5):
-            px(x, 2, HELMET)
+            px(x + hx, 2 + hy, HELMET)
     elif profile:
         # Face on the facing side, back of the head darker.
-        px(3 - side, 2, HELMET)
+        px(3 - side + hx, 2 + hy, HELMET)
 
     return img
+
+
+def draw_falling(facing):
+    """Second dying frame: the soldier sinks to his knees."""
+    fx, fy = facing
+    img = [[T] * SOLDIER_W for _ in range(SOLDIER_H)]
+
+    def px(x, y, c):
+        x += SHIFT_X
+        if 0 <= x < SOLDIER_W and 0 <= y < SOLDIER_H:
+            img[y][x] = c
+
+    side = fx
+    back = -side
+    # Knees on the ground, legs folded.
+    for x in (2, 4):
+        px(x, 10, TROUSERS)
+        px(x, 11, TROUSERS)
+    px(3 - side * 2, 11, BOOTS)
+    # Torso leaning back.
+    for y in range(6, 10):
+        for x in range(2, 5):
+            c = CC_MID if x != 4 else CC_DARK
+            px(x + (back if y < 8 else 0), y, c)
+    px(3 + back, 7, BLOOD)
+    # Arms hanging.
+    px(1 + back, 7, CC_DARK)
+    px(5 + back, 8, SKIN_DARK)
+    # Head thrown back.
+    for x in range(2, 5):
+        px(x + back * 2, 4, HELMET)
+        px(x + back * 2, 5, SKIN if fy >= 0 else HELMET)
+    return img
+
+
+def draw_lying(facing):
+    """Last dying frame: the body lies on the ground, head away from where he looked."""
+    fx, fy = facing
+    w, h = 15, 9
+    img = [[T] * w for _ in range(h)]
+    cx, cy = 7, 5
+
+    def px(x, y, c):
+        if 0 <= x < w and 0 <= y < h:
+            img[y][x] = c
+
+    # Screen direction from feet to head (falls backwards), flattened by the iso view.
+    dx, dy = -fx, -fy
+    if dx == 0:
+        # Straight up or down the screen would look too short: lie diagonally instead.
+        dx = -dy
+    # Steps along the body: boots, trousers, torso, head.
+    parts = [BOOTS, TROUSERS, TROUSERS, TROUSERS, CC_DARK, CC_MID, CC_LIGHT, SKIN, HELMET]
+    n = len(parts)
+    for i, c in enumerate(parts):
+        t = i - n // 2
+        x = cx + round(t * dx * (0.9 if dy == 0 else 0.7))
+        y = cy + round(t * dy * 0.45)
+        px(x, y, c)
+        # Body is two pixels thick (seen from above).
+        if c in (CC_DARK, CC_MID, CC_LIGHT, TROUSERS):
+            px(x, y + 1, CC_DARK if c != TROUSERS else TROUSERS)
+    return img, -cx, -cy
+
+
+def draw_blood_pool(variant):
+    shapes = [
+        ['.XXX.', 'XXOXX', '.XXX.'],
+        ['..XXX..', '.XXOXXX', 'XXXXOX.', '.XXX...'],
+        ['.XX..X', 'XXOXXX', '.XXXX.'],
+    ]
+    rows = shapes[variant]
+    img = [[(BLOOD if ch == 'X' else BLOOD_DARK if ch == 'O' else T) for ch in row] for row in rows]
+    return img, -(len(rows[0]) // 2), -(len(rows) // 2)
+
+
+def draw_blood_spurt(frame):
+    if frame == 0:
+        rows = ['.X.', 'XOX', '.X.']
+    else:
+        rows = ['X...X', '..X..', '.X.X.', 'X...X']
+    img = [[(BLOOD if ch == 'X' else BLOOD_DARK if ch == 'O' else T) for ch in row] for row in rows]
+    return img, -(len(rows[0]) // 2), -7
+
+
+def draw_dust(frame):
+    shapes = [
+        ['.X.', 'XOX'],
+        ['.XX.', 'XOOX', '.XX.'],
+        ['X..X', '.X..', 'X.X.'],
+    ]
+    rows = shapes[frame]
+    img = [[(DUST if ch == 'X' else DUST_DARK if ch == 'O' else T) for ch in row] for row in rows]
+    return img, -(len(rows[0]) // 2), -len(rows)
+
+
+def draw_spark(frame):
+    if frame == 0:
+        rows = ['.Y.', 'YWY', '.Y.']
+    else:
+        rows = ['Y.Y', '...', 'Y.Y']
+    colours = {'Y': FLASH_YELLOW, 'W': FLASH_WHITE}
+    img = [[colours.get(ch, T) for ch in row] for row in rows]
+    return img, -1, -7
+
+
+def draw_attack_marker():
+    rows = [
+        'XXXXXXX',
+        '.XXXXX.',
+        '..XXX..',
+        '...X...',
+    ]
+    img = [[MARKER if ch == 'X' else T for ch in row] for row in rows]
+    return img, -3, -4
 
 
 def draw_ring():
@@ -195,15 +415,30 @@ def draw_flag():
 
 def main():
     sprites = []  # (rows, xrel, yrel)
-    for _, facing in DIRECTIONS:
-        for frame in range(5):
-            sprites.append((draw_soldier(facing, frame), -FEET_X, -FEET_Y))
+    for weapon in WEAPONS:
+        for _, facing in DIRECTIONS:
+            for frame in range(7):
+                sprites.append((draw_soldier(facing, frame, weapon), -FEET_X, -FEET_Y))
     sprites.append(draw_ring())
     sprites.append(draw_flag())
+    for _, facing in DIRECTIONS:
+        sprites.append((draw_soldier(facing, 0, 'rifle', 'hit'), -FEET_X, -FEET_Y))
+        sprites.append((draw_falling(facing), -FEET_X, -FEET_Y))
+        sprites.append(draw_lying(facing))
+    for variant in range(3):
+        sprites.append(draw_blood_pool(variant))
+    for frame in range(2):
+        sprites.append(draw_blood_spurt(frame))
+    for frame in range(3):
+        sprites.append(draw_dust(frame))
+    for frame in range(2):
+        sprites.append(draw_spark(frame))
+    sprites.append(draw_attack_marker())
+    assert len(sprites) == 205, len(sprites)
 
     # Lay the sprites out in a sheet, one row per direction.
-    cell_w, cell_h, pad = 16, 16, 2
-    per_row = 5
+    cell_w, cell_h, pad = 18, 16, 1
+    per_row = 7
     rows = (len(sprites) + per_row - 1) // per_row
     sheet = Image.new('P', (per_row * cell_w, rows * cell_h), 0)
     flat = []

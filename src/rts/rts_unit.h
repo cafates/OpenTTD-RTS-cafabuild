@@ -33,12 +33,18 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	Direction direction = Direction::S; ///< Where the soldier looks.
 	int32_t x = 0; ///< X position in RTS units.
 	int32_t y = 0; ///< Y position in RTS units.
+	uint8_t hp = RTS_SOLDIER_HP; ///< Hit points; the soldier dies at 0.
+	uint8_t burst_left = 0; ///< Shots left in the current burst.
+	uint16_t cooldown = 0; ///< Ticks until the soldier may shoot again.
+	SoldierID target = SoldierID::Invalid(); ///< The enemy soldier this soldier shoots at.
+	bool moving = false; ///< Did the soldier move in this tick? Set before it shoots, so it is never read stale.
 
 	/* Drawing cache: not saved, not part of the simulation. */
 	int32_t z = 0; ///< Height of the ground below the soldier, in whole world pixels (for sorting against other sprites).
 	Point screen{}; ///< Exact position of the feet in viewport coordinates, finer than a world pixel.
 	uint8_t anim = 0; ///< Walk animation counter.
-	bool moving = false; ///< Did the soldier move in the last tick?
+	uint8_t fire_anim = 0; ///< Ticks left to show the shooting pose.
+	Direction aim_dir = Direction::S; ///< Direction of the last shot, for the shooting pose.
 	Rect coord{INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN}; ///< Bounding box on screen (viewport coordinates), for redrawing and clicks.
 
 	Soldier(SoldierID index) : SoldierPool::PoolItem<&_soldier_pool>(index) {}
@@ -50,6 +56,8 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	inline int WorldX() const { return this->x / RTS_SUBPIXELS; }
 	/** @return Y position in world pixels. */
 	inline int WorldY() const { return this->y / RTS_SUBPIXELS; }
+	/** @return Is the soldier alive? Soldiers killed in this tick are removed at its end. */
+	inline bool IsAlive() const { return this->hp > 0; }
 	TileIndex GetTile() const;
 
 	void Step(int32_t tx, int32_t ty, int speed);
@@ -59,7 +67,8 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 
 /** A squad: a group of soldiers that is selected and ordered as one. */
 struct Squad : SquadPool::PoolItem<&_squad_pool> {
-	CompanyID owner = CompanyID::Invalid(); ///< The company that owns the squad.
+	CompanyID owner = CompanyID::Invalid(); ///< The company that owns the squad, or #RTS_HOSTILE_OWNER.
+	RtsWeapon weapon = RtsWeapon::Rifle; ///< The weapon of all soldiers of the squad.
 	SquadState state = SquadState::Idle; ///< What the squad is doing.
 	Direction facing = Direction::S; ///< Direction of the formation.
 	int32_t x = 0; ///< X of the formation centre in RTS units.
@@ -71,23 +80,48 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	int32_t seg_y = 0; ///< Y where the current straight piece of the walk started, in RTS units.
 	int32_t seg_done = 0; ///< Distance already walked on the current straight piece, in RTS units.
 	std::vector<SoldierID> soldiers{}; ///< The soldiers, in formation order.
+	SquadID target = SquadID::Invalid(); ///< The enemy squad the squad was ordered to attack.
+	SquadID enemy = SquadID::Invalid(); ///< The enemy squad it fights now: the target, or the nearest enemy in range.
 
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
-	Squad(SquadID index, CompanyID owner, int32_t x, int32_t y) :
-		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), x(x), y(y), seg_x(x), seg_y(y) {}
+	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
+		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), weapon(weapon), x(x), y(y), seg_x(x), seg_y(y) {}
 	~Squad();
 
 	TileIndex GetTile() const;
 	Point GetFormationSpot(uint slot) const;
 	Point GetWalkableFormationSpot(uint slot) const;
+	bool IsInFiringLine() const;
 	void Tick();
+	void Stop();
 	void MarkDirty() const;
 
 private:
 	void PlanPath();
 	void Advance();
 	void UpdateFacing();
+	void UpdateEnemy();
+	void FollowTarget();
 };
+
+/**
+ * Are the owners of two squads enemies? For now every company fights every other one,
+ * and the test enemies (#RTS_HOSTILE_OWNER) fight everybody.
+ * @param a Owner of the first squad.
+ * @param b Owner of the second squad.
+ * @return \c true if they shoot at each other.
+ */
+inline bool RtsAreEnemies(Owner a, Owner b)
+{
+	return a != b;
+}
+
+int64_t RtsDistanceSquared(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
+uint64_t RtsIntSqrt(uint64_t num);
+Direction RtsVectorToDirection(int64_t dx, int64_t dy);
+TileIndex RtsTileAt(int32_t x, int32_t y);
+int32_t RtsGroundHeight(int32_t x, int32_t y);
+Point RtsToScreen(int32_t x, int32_t y, int32_t height);
 
 void RtsGameTick();
 uint32_t RtsSyncChecksum();

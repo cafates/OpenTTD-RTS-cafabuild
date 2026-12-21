@@ -4,6 +4,10 @@ add_files(
     rts.h
     rts_cmd.cpp
     rts_cmd.h
+    rts_combat.cpp
+    rts_combat.h
+    rts_effects.cpp
+    rts_effects.h
     rts_gui.cpp
     rts_gui.h
     rts_pathfind.cpp

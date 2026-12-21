@@ -12,13 +12,15 @@
  *  - left click on a soldier: select its squad (Shift: add/remove);
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
- *  - right click (without dragging): send the selected squads there.
+ *  - right click (without dragging): send the selected squads there;
+ *  - right click on an enemy soldier: the selected squads attack his squad.
  *    Dragging with the right button still scrolls the map as usual, but only once the
  *    mouse moved a few pixels: a shaky click does not move the map and still gives the order.
  */
 
 #include "../stdafx.h"
 #include "../command_func.h"
+#include "../company_base.h"
 #include "../company_func.h"
 #include "../gfx_func.h"
 #include "../landscape.h"
@@ -34,6 +36,7 @@
 #include "rts_unit.h"
 #include "rts_cmd.h"
 #include "rts_pathfind.h"
+#include "rts_effects.h"
 #include "rts_sprites.h"
 
 #include "table/strings.h"
@@ -96,16 +99,52 @@ static bool RtsIsOwnSquad(const Squad *sq)
 }
 
 /**
- * Redraw the destination flag of a squad.
+ * Palette of the uniforms of an owner: the company colour, grey for the test enemies.
+ * @param owner The owner.
+ * @return The palette.
+ */
+PaletteID RtsGetOwnerPalette(Owner owner)
+{
+	if (Company::IsValidID(owner)) return GetCompanyPalette(owner);
+	/* Test enemies: grey, or white if the local company is grey itself. */
+	Colours colour = Colours::Grey;
+	if (Company::IsValidID(_local_company) && Company::Get(_local_company)->colour == Colours::Grey) colour = Colours::White;
+	return GetColourPalette(colour);
+}
+
+/** Height of the attack marker above the centre of the attacked squad, in world pixels. */
+static constexpr int RTS_ATTACK_MARKER_HEIGHT = 16;
+
+/**
+ * Position of the attack marker above a squad, in world pixels.
+ * @param sq The attacked squad.
+ * @return World coordinates (x, y, ground z).
+ */
+static std::tuple<int, int, int> RtsAttackMarkerPos(const Squad *sq)
+{
+	int wx = sq->x / RTS_SUBPIXELS;
+	int wy = sq->y / RTS_SUBPIXELS;
+	return { wx, wy, GetSlopePixelZ(Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE), Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE)) };
+}
+
+/**
+ * Redraw the destination flag and the attack marker of a squad.
  * @param sq The squad.
  */
 static void RtsMarkDestDirty(const Squad *sq)
 {
-	if (sq->dest == INVALID_TILE) return;
-	int wx = TileX(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
-	int wy = TileY(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
-	Point pt = RemapCoords(wx, wy, GetSlopePixelZ(wx, wy));
-	MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
+	if (sq->dest != INVALID_TILE) {
+		int wx = TileX(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
+		int wy = TileY(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
+		Point pt = RemapCoords(wx, wy, GetSlopePixelZ(wx, wy));
+		MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
+	}
+	const Squad *target = Squad::GetIfValid(sq->target);
+	if (target != nullptr) {
+		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
+		Point pt = RemapCoords(wx, wy, wz + RTS_ATTACK_MARKER_HEIGHT);
+		MarkAllViewportsDirty(pt.x - 8 * RTS_ZB, pt.y - 8 * RTS_ZB, pt.x + 8 * RTS_ZB, pt.y + 8 * RTS_ZB);
+	}
 }
 
 /**
@@ -188,7 +227,10 @@ void RtsOnSquadOrderChanged(const Squad *sq)
  */
 void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 {
-	if (Soldier::GetNumItems() == 0) return;
+	if (Soldier::GetNumItems() == 0) {
+		RtsEffectsAddToViewport(dpi);
+		return;
+	}
 
 	const int l = dpi->left;
 	const int t = dpi->top;
@@ -205,8 +247,14 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		if (sq == nullptr) continue;
 
 		uint frame = s->moving ? 1 + (s->anim / 4) % RTS_SOLDIER_WALK_FRAMES : 0;
-		SpriteID image = SPR_RTS_SOLDIER + to_underlying(s->direction) * RTS_SOLDIER_FRAMES + frame;
-		PaletteID pal = GetCompanyPalette(sq->owner);
+		Direction dir = s->direction;
+		if (s->fire_anim > 0) {
+			/* Shooting: flash first, then aiming for a moment. */
+			frame = s->fire_anim > 3 ? RTS_SOLDIER_FIRE_FRAME : RTS_SOLDIER_AIM_FRAME;
+			dir = s->aim_dir;
+		}
+		SpriteID image = SPR_RTS_SOLDIER + (to_underlying(sq->weapon) * 8 + to_underlying(dir)) * RTS_SOLDIER_FRAMES + frame;
+		PaletteID pal = RtsGetOwnerPalette(sq->owner);
 		int wx = s->WorldX();
 		int wy = s->WorldY();
 
@@ -237,6 +285,22 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		if (pt.x + 10 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 14 * RTS_ZB > b) continue;
 		AddSortableSpriteToDraw(SPR_RTS_DEST_FLAG, GetCompanyPalette(sq->owner), wx, wy, wz, flag_bounds);
 	}
+
+	/* Markers above the squads that the selected squads attack. */
+	static const SpriteBounds marker_bounds{{0, 0, RTS_ATTACK_MARKER_HEIGHT}, {1, 1, 1}, {}};
+	for (SquadID id : _rts_selection) {
+		const Squad *sq = Squad::GetIfValid(id);
+		if (!RtsIsOwnSquad(sq)) continue;
+		const Squad *target = Squad::GetIfValid(sq->target);
+		if (target == nullptr) continue;
+
+		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
+		Point pt = RemapCoords(wx, wy, wz + RTS_ATTACK_MARKER_HEIGHT);
+		if (pt.x + 8 * RTS_ZB < l || pt.x - 8 * RTS_ZB > r || pt.y + 8 * RTS_ZB < t || pt.y - 8 * RTS_ZB > b) continue;
+		AddSortableSpriteToDraw(SPR_RTS_ATTACK_MARKER, PAL_NONE, wx, wy, wz, marker_bounds);
+	}
+
+	RtsEffectsAddToViewport(dpi);
 }
 
 /**
@@ -259,12 +323,42 @@ static void RtsMarkBoxDirty()
 }
 
 /**
- * Draw things on top of a viewport, in screen coordinates (the drag box).
+ * Draw the health bars of the hurt soldiers on top of a viewport, in screen coordinates.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawHealthBars(const Viewport &vp)
+{
+	/* Too small to read when zoomed out far. */
+	if (vp.zoom > ZoomLevel::Out2x) return;
+
+	const int width = UnScaleByZoom(8 * RTS_ZB, vp.zoom);
+	const int height = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
+	const int above = 14 * RTS_ZB;
+	for (const Soldier *s : Soldier::Iterate()) {
+		if (s->hp >= RTS_SOLDIER_HP || !s->IsAlive()) continue;
+		const Point &pt = s->screen;
+		if (pt.x < vp.virtual_left - 8 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 8 * RTS_ZB ||
+				pt.y < vp.virtual_top || pt.y - above > vp.virtual_top + vp.virtual_height) continue;
+
+		int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - width / 2;
+		int top = UnScaleByZoom(pt.y - above - vp.virtual_top, vp.zoom) + vp.top;
+		int filled = std::max(1, width * s->hp / RTS_SOLDIER_HP);
+		PixelColour colour = s->hp > RTS_SOLDIER_HP / 2 ? PC_GREEN : (s->hp > RTS_SOLDIER_HP / 4 ? PC_YELLOW : PC_RED);
+		GfxFillRect(left - 1, top - 1, left + width, top + height, PC_BLACK);
+		GfxFillRect(left, top, left + filled - 1, top + height - 1, colour);
+	}
+}
+
+/**
+ * Draw things on top of a viewport, in screen coordinates: flying bullets, health bars, the drag box.
  * Called from ViewportDoDraw() with _cur_dpi set up for screen coordinates.
  * @param vp The viewport being drawn.
  */
 void RtsViewportDrawOverlay(const Viewport &vp)
 {
+	RtsEffectsDrawOverlay(vp);
+	if (Soldier::GetNumItems() != 0) RtsDrawHealthBars(vp);
+
 	if (!_rts_box.active) return;
 	Window *w = RtsGetMainWindow();
 	if (w == nullptr || w->viewport == nullptr || &vp != static_cast<const Viewport *>(w->viewport.get())) return;
@@ -302,13 +396,14 @@ static Point RtsScreenToViewport(const Viewport &vp, int x, int y)
 }
 
 /**
- * Find the own soldier under a screen position.
+ * Find a soldier under a screen position.
  * @param vp The viewport.
  * @param x Screen X.
  * @param y Screen Y.
+ * @param enemy Find an enemy of the local company instead of an own soldier.
  * @return The soldier closest to the position, or \c nullptr.
  */
-static const Soldier *RtsFindOwnSoldierAt(const Viewport &vp, int x, int y)
+static const Soldier *RtsFindSoldierAt(const Viewport &vp, int x, int y, bool enemy)
 {
 	Point p = RtsScreenToViewport(vp, x, y);
 	/* Soldiers are tiny: be generous with the click area, more so when zoomed out. */
@@ -317,7 +412,9 @@ static const Soldier *RtsFindOwnSoldierAt(const Viewport &vp, int x, int y)
 	const Soldier *best = nullptr;
 	int best_dist = INT_MAX;
 	for (const Soldier *s : Soldier::Iterate()) {
-		if (!RtsIsOwnSquad(Squad::GetIfValid(s->squad))) continue;
+		const Squad *sq = Squad::GetIfValid(s->squad);
+		if (sq == nullptr || !s->IsAlive()) continue;
+		if (enemy ? !RtsAreEnemies(_local_company, sq->owner) : !RtsIsOwnSquad(sq)) continue;
 
 		const Point &pt = s->screen;
 		int left = pt.x - 3 * RTS_ZB - margin;
@@ -346,7 +443,7 @@ bool RtsHandleViewportClick(const Viewport &vp, int x, int y)
 {
 	if (!RtsControlsAvailable()) return false;
 
-	const Soldier *s = RtsFindOwnSoldierAt(vp, x, y);
+	const Soldier *s = RtsFindSoldierAt(vp, x, y, false);
 	if (s == nullptr) return false;
 
 	const Squad *sq = Squad::Get(s->squad);
@@ -415,15 +512,24 @@ static void RtsSelectInBox()
  */
 static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 {
-	Point pt = TranslateXYToTileCoord(vp, x, y);
-	if (pt.x < 0 || pt.y < 0) return;
-	TileIndex target = TileVirtXY(pt.x, pt.y);
-
 	std::vector<SquadID> squads;
 	for (SquadID id : _rts_selection) {
 		if (RtsIsOwnSquad(Squad::GetIfValid(id))) squads.push_back(id);
 	}
 	if (squads.empty()) return;
+
+	/* Clicked on an enemy: attack his squad. */
+	const Soldier *enemy = RtsFindSoldierAt(vp, x, y, true);
+	if (enemy != nullptr) {
+		for (SquadID id : squads) {
+			Command<Commands::RtsAttackSquad>::Post(STR_ERROR_RTS_CAN_T_ATTACK, id, enemy->squad);
+		}
+		return;
+	}
+
+	Point pt = TranslateXYToTileCoord(vp, x, y);
+	if (pt.x < 0 || pt.y < 0) return;
+	TileIndex target = TileVirtXY(pt.x, pt.y);
 
 	/* Hand out tiles in growing squares around the target, skipping obstacles. */
 	std::vector<TileIndex> dests;

@@ -28,7 +28,10 @@
 #include "../map_func.h"
 #include "../viewport_func.h"
 #include "../zoom_func.h"
+#include "../timer/timer_game_tick.h"
 #include "rts_unit.h"
+#include "rts_combat.h"
+#include "rts_effects.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
 
@@ -47,6 +50,14 @@ INSTANTIATE_POOL_METHODS(Soldier)
 static constexpr int RTS_FORMATION_SPACING = 72;
 /** Number of soldiers in a row of the formation. */
 static constexpr uint RTS_FORMATION_COLUMNS = 3;
+/** Distance between soldiers in a firing line, in RTS units (6 world pixels). */
+static constexpr int RTS_LINE_SPACING = 96;
+/** Most soldiers in one firing line; bigger squads stand in two lines. */
+static constexpr uint RTS_LINE_MAX_WIDTH = 8;
+/** A squad attacking a target stops when the target is this part of its range away (in 1/4). */
+static constexpr int RTS_ATTACK_STOP_RANGE_QUARTERS = 3;
+/** How often (in ticks) a squad looks for a closer enemy, and an attacking squad checks its path. */
+static constexpr uint RTS_SQUAD_THINK_INTERVAL = 16;
 /** Soldiers walk this much faster than their squad, so they can catch up. */
 static constexpr int RTS_SOLDIER_CATCH_UP_SPEED = 3;
 /** Maximum number of paths planned in one tick, to keep the game loop fast. */
@@ -64,7 +75,7 @@ static uint _rts_path_budget = 0;
  * @param num The number.
  * @return The square root.
  */
-static uint64_t RtsIntSqrt(uint64_t num)
+uint64_t RtsIntSqrt(uint64_t num)
 {
 	uint64_t res = 0;
 	uint64_t bit = 1ULL << 62;
@@ -87,7 +98,7 @@ static uint64_t RtsIntSqrt(uint64_t num)
  * @param dy Movement along Y.
  * @return The direction, or Direction::Invalid for a zero vector.
  */
-static Direction RtsVectorToDirection(int64_t dx, int64_t dy)
+Direction RtsVectorToDirection(int64_t dx, int64_t dy)
 {
 	/* A component counts if it is at least ~40% of the other one (tan 22.5 degrees). */
 	int sx = (std::abs(dx) * 5 > std::abs(dy) * 2) ? (dx > 0 ? 1 : -1) : 0;
@@ -144,7 +155,7 @@ static Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
  * @param y Y in RTS units.
  * @return The tile.
  */
-static TileIndex RtsTileAt(int32_t x, int32_t y)
+TileIndex RtsTileAt(int32_t x, int32_t y)
 {
 	int tx = Clamp(x / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxX()));
 	int ty = Clamp(y / RTS_TILE_UNITS, 0, static_cast<int>(Map::MaxY()));
@@ -158,7 +169,7 @@ static TileIndex RtsTileAt(int32_t x, int32_t y)
  * @param y Y in RTS units.
  * @return The height in RTS units (1/16 world pixel).
  */
-static int32_t RtsGroundHeight(int32_t x, int32_t y)
+int32_t RtsGroundHeight(int32_t x, int32_t y)
 {
 	const int max_x = static_cast<int>(Map::MaxX() * TILE_SIZE);
 	const int max_y = static_cast<int>(Map::MaxY() * TILE_SIZE);
@@ -189,6 +200,33 @@ static int32_t RtsGroundHeight(int32_t x, int32_t y)
 static constexpr int32_t RtsFloorDiv(int32_t a, int32_t b)
 {
 	return (a >= 0) ? a / b : -((-a + b - 1) / b);
+}
+
+/**
+ * Squared distance between two points.
+ * @param x1 X of the first point.
+ * @param y1 Y of the first point.
+ * @param x2 X of the second point.
+ * @param y2 Y of the second point.
+ * @return The squared distance.
+ */
+int64_t RtsDistanceSquared(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+	const int64_t dx = static_cast<int64_t>(x2) - x1;
+	const int64_t dy = static_cast<int64_t>(y2) - y1;
+	return dx * dx + dy * dy;
+}
+
+/**
+ * Position on screen of a point, like RemapCoords() but with the exact position instead of whole world pixels.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @param height Height in RTS units (1/16 world pixel).
+ * @return Position in viewport coordinates.
+ */
+Point RtsToScreen(int32_t x, int32_t y, int32_t height)
+{
+	return { RtsFloorDiv((y - x) * 2 * RTS_ZB, RTS_SUBPIXELS), RtsFloorDiv((y + x - height) * RTS_ZB, RTS_SUBPIXELS) };
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -253,9 +291,7 @@ void Soldier::UpdateDrawCache()
 	int32_t height = RtsGroundHeight(this->x, this->y);
 	this->z = RtsFloorDiv(height, RTS_SUBPIXELS);
 
-	/* Same as RemapCoords(), but with the exact position instead of whole world pixels. */
-	this->screen.x = RtsFloorDiv((this->y - this->x) * 2 * RTS_ZB, RTS_SUBPIXELS);
-	this->screen.y = RtsFloorDiv((this->y + this->x - height) * RTS_ZB, RTS_SUBPIXELS);
+	this->screen = RtsToScreen(this->x, this->y, height);
 
 	/* Generous box around the sprite: soldier, selection ring below the feet. */
 	const Point &pt = this->screen;
@@ -294,6 +330,15 @@ Squad::~Squad()
 	for (SoldierID id : this->soldiers) {
 		delete Soldier::GetIfValid(id);
 	}
+
+	/* Nobody fights this squad any more. */
+	for (Squad *sq : Squad::Iterate()) {
+		if (sq->target == this->index) {
+			RtsOnSquadOrderChanged(sq);
+			sq->target = SquadID::Invalid();
+		}
+		if (sq->enemy == this->index) sq->enemy = SquadID::Invalid();
+	}
 }
 
 /** @return The tile with the centre of the formation. */
@@ -313,21 +358,45 @@ Point Squad::GetFormationSpot(uint slot) const
 	uint count = static_cast<uint>(this->soldiers.size());
 	if (count <= 1) return { this->x, this->y };
 
-	uint rows = (count + RTS_FORMATION_COLUMNS - 1) / RTS_FORMATION_COLUMNS;
-	uint row = slot / RTS_FORMATION_COLUMNS;
-	uint col = slot % RTS_FORMATION_COLUMNS;
-	uint in_row = std::min(RTS_FORMATION_COLUMNS, count - row * RTS_FORMATION_COLUMNS);
-
 	/* Offsets in half spacings, so odd rows can be centred without fractions. */
-	int side = 2 * static_cast<int>(col) - static_cast<int>(in_row - 1);
-	int back = 2 * static_cast<int>(row) - static_cast<int>(rows - 1);
+	int side;
+	int back;
+	int spacing;
+	if (this->IsInFiringLine()) {
+		/* Firing line: everybody can shoot. A second line stands behind the gaps of the first. */
+		uint per_row = count <= RTS_LINE_MAX_WIDTH ? count : (count + 1) / 2;
+		uint row = slot / per_row;
+		uint col = slot % per_row;
+		uint in_row = std::min(per_row, count - row * per_row);
+		side = 2 * static_cast<int>(col) - static_cast<int>(in_row - 1) + static_cast<int>(row);
+		back = 2 * static_cast<int>(row);
+		spacing = RTS_LINE_SPACING;
+	} else {
+		/* Marching: rows of three across the walking direction, centred on the anchor. */
+		uint rows = (count + RTS_FORMATION_COLUMNS - 1) / RTS_FORMATION_COLUMNS;
+		uint row = slot / RTS_FORMATION_COLUMNS;
+		uint col = slot % RTS_FORMATION_COLUMNS;
+		uint in_row = std::min(RTS_FORMATION_COLUMNS, count - row * RTS_FORMATION_COLUMNS);
+		side = 2 * static_cast<int>(col) - static_cast<int>(in_row - 1);
+		back = 2 * static_cast<int>(row) - static_cast<int>(rows - 1);
+		spacing = RTS_FORMATION_SPACING;
+	}
 
 	Point fwd = RtsDirectionVector(this->facing);
 	Point right = RtsDirectionVector(ChangeDir(this->facing, DirDiff::Right90));
 
-	int64_t ox = (static_cast<int64_t>(side) * right.x - static_cast<int64_t>(back) * fwd.x) * RTS_FORMATION_SPACING / 512;
-	int64_t oy = (static_cast<int64_t>(side) * right.y - static_cast<int64_t>(back) * fwd.y) * RTS_FORMATION_SPACING / 512;
+	int64_t ox = (static_cast<int64_t>(side) * right.x - static_cast<int64_t>(back) * fwd.x) * spacing / 512;
+	int64_t oy = (static_cast<int64_t>(side) * right.y - static_cast<int64_t>(back) * fwd.y) * spacing / 512;
 	return { this->x + static_cast<int32_t>(ox), this->y + static_cast<int32_t>(oy) };
+}
+
+/**
+ * Does the squad stand in a firing line? It does when it stands still and fights an enemy squad.
+ * @return \c true if in a firing line.
+ */
+bool Squad::IsInFiringLine() const
+{
+	return this->state == SquadState::Idle && Squad::IsValidID(this->enemy);
 }
 
 /**
@@ -436,12 +505,115 @@ void Squad::Advance()
 
 	if (this->path_pos >= this->path.size()) {
 		/* Arrived. */
-		RtsOnSquadOrderChanged(this);
-		this->state = SquadState::Idle;
-		this->path.clear();
-		this->path_pos = 0;
-		this->dest = INVALID_TILE;
+		this->Stop();
 	}
+}
+
+/** Stop walking: forget the path and the destination. An attack order stays. */
+void Squad::Stop()
+{
+	RtsOnSquadOrderChanged(this);
+	this->state = SquadState::Idle;
+	this->path.clear();
+	this->path_pos = 0;
+	this->dest = INVALID_TILE;
+	this->seg_x = this->x;
+	this->seg_y = this->y;
+	this->seg_done = 0;
+}
+
+/**
+ * Choose the enemy squad to fight: the ordered target when it is close enough, else the nearest
+ * enemy squad in range. A standing squad turns its firing line towards the enemy.
+ */
+void Squad::UpdateEnemy()
+{
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(this->weapon);
+
+	const Squad *t = Squad::GetIfValid(this->target);
+	if (t != nullptr && !RtsAreEnemies(this->owner, t->owner)) t = nullptr;
+	if (t == nullptr && this->target != SquadID::Invalid()) {
+		RtsOnSquadOrderChanged(this);
+		this->target = SquadID::Invalid();
+	}
+
+	/* An enemy is kept a bit beyond the range, so the squad does not switch back and forth at the border. */
+	const int64_t keep = wi.range + RTS_TILE_UNITS;
+	const int64_t acquire = wi.range + RTS_TILE_UNITS / 2;
+
+	if (t != nullptr && RtsDistanceSquared(this->x, this->y, t->x, t->y) <= keep * keep) {
+		this->enemy = t->index;
+	} else {
+		const Squad *e = Squad::GetIfValid(this->enemy);
+		bool valid = e != nullptr && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
+		if (!valid || (TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL == 0) {
+			/* Look for the nearest enemy squad. */
+			const Squad *best = nullptr;
+			int64_t best_dist = valid ? RtsDistanceSquared(this->x, this->y, e->x, e->y) : acquire * acquire + 1;
+			for (const Squad *o : Squad::Iterate()) {
+				if (!RtsAreEnemies(this->owner, o->owner)) continue;
+				int64_t d = RtsDistanceSquared(this->x, this->y, o->x, o->y);
+				if (d < best_dist) {
+					best = o;
+					best_dist = d;
+				}
+			}
+			if (best != nullptr) {
+				this->enemy = best->index;
+			} else if (!valid) {
+				this->enemy = SquadID::Invalid();
+			}
+		}
+	}
+
+	const Squad *e = Squad::GetIfValid(this->enemy);
+	if (e != nullptr && this->state == SquadState::Idle) {
+		this->facing = RtsTurnTowards(this->facing, e->x - this->x, e->y - this->y);
+	}
+}
+
+/**
+ * Carry out an attack order: walk towards the target until it is in range and someone can shoot at it, then stop.
+ */
+void Squad::FollowTarget()
+{
+	const Squad *t = Squad::GetIfValid(this->target);
+	if (t == nullptr) return;
+
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(this->weapon);
+	const int64_t stop_range = static_cast<int64_t>(wi.range) * RTS_ATTACK_STOP_RANGE_QUARTERS / 4;
+	if (RtsDistanceSquared(this->x, this->y, t->x, t->y) <= stop_range * stop_range) {
+		bool shooting = false;
+		for (SoldierID id : this->soldiers) {
+			if (RtsSoldierHasEnemyTarget(this, Soldier::Get(id))) {
+				shooting = true;
+				break;
+			}
+		}
+		if (shooting) {
+			if (this->state != SquadState::Idle) this->Stop();
+			return;
+		}
+	}
+
+	/* Too far, or nobody can see the target: walk towards it, following it when it moves. */
+	/* Not too often: when the target cannot be reached, the path finder would run all the time. */
+	if ((TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL != 0) return;
+	const TileIndex goal = t->GetTile();
+	bool replan;
+	if (this->state == SquadState::Idle) {
+		replan = goal != this->GetTile();
+	} else {
+		replan = this->state == SquadState::Moving && DistanceMax(goal, this->dest) > 1;
+	}
+	if (!replan) return;
+
+	RtsOnSquadOrderChanged(this);
+	this->dest = goal;
+	this->path.clear();
+	this->path_pos = 0;
+	this->state = SquadState::NeedPath;
+	RtsOnSquadOrderChanged(this);
 }
 
 /** Run one game tick of the squad and its soldiers. */
@@ -452,6 +624,9 @@ void Squad::Tick()
 		this->PlanPath();
 	}
 
+	this->UpdateEnemy();
+	this->FollowTarget();
+
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
 		squad_speed = RtsWalkSpeed(this->GetTile());
@@ -460,12 +635,17 @@ void Squad::Tick()
 
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
+		/* Killed earlier in this tick: removed at the end of the tick. */
+		if (!s->IsAlive()) continue;
+
 		Point spot = this->GetWalkableFormationSpot(s->slot);
 
 		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
 		s->Step(spot.x, spot.y, speed);
 		/* In its place in the formation (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */
 		if ((s->x == spot.x && s->y == spot.y) || (!s->moving && this->state == SquadState::Idle)) s->direction = this->facing;
+
+		RtsSoldierCombatTick(this, s);
 		s->UpdateDrawCache();
 	}
 }
@@ -489,6 +669,9 @@ void RtsGameTick()
 	for (Squad *sq : Squad::Iterate()) {
 		sq->Tick();
 	}
+	RtsRemoveDeadSoldiers();
+	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) RtsCombatDailyLoop();
+	RtsEffectsTick();
 }
 
 /**
@@ -499,7 +682,7 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0) return 0;
+	if (Squad::GetNumItems() == 0 && _rts_house_damage.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -523,6 +706,9 @@ uint32_t RtsSyncChecksum()
 		mix(static_cast<uint32_t>(sq->seg_y));
 		mix(static_cast<uint32_t>(sq->seg_done));
 		mix(static_cast<uint32_t>(sq->soldiers.size()));
+		mix(to_underlying(sq->weapon));
+		mix(sq->target.base());
+		mix(sq->enemy.base());
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -531,8 +717,12 @@ uint32_t RtsSyncChecksum()
 		mix(to_underlying(s->direction));
 		mix(static_cast<uint32_t>(s->x));
 		mix(static_cast<uint32_t>(s->y));
+		mix(s->hp);
+		mix(s->burst_left);
+		mix(s->cooldown);
+		mix(s->target.base());
 	}
-	return hash;
+	return RtsCombatChecksum(hash);
 }
 
 /**
@@ -559,7 +749,7 @@ void RtsAfterLoad()
 {
 	/* Remove units that refer to things that do not exist (damaged savegame). */
 	for (Squad *sq : Squad::Iterate()) {
-		if (!Company::IsValidID(sq->owner)) delete sq;
+		if (!Company::IsValidID(sq->owner) && sq->owner != RTS_HOSTILE_OWNER) delete sq;
 	}
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!Squad::IsValidID(s->squad)) delete s;
@@ -571,7 +761,16 @@ void RtsAfterLoad()
 			continue;
 		}
 		if (sq->path_pos > sq->path.size()) sq->path_pos = static_cast<uint16_t>(sq->path.size());
+		if (sq->weapon >= RtsWeapon::End) sq->weapon = RtsWeapon::Rifle;
 	}
+	for (Squad *sq : Squad::Iterate()) {
+		if (!Squad::IsValidID(sq->target)) sq->target = SquadID::Invalid();
+		if (!Squad::IsValidID(sq->enemy)) sq->enemy = SquadID::Invalid();
+	}
+	for (Soldier *s : Soldier::Iterate()) {
+		if (!Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();
+	}
+	RtsClearEffects();
 
 	for (Soldier *s : Soldier::Iterate()) {
 		s->coord = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};

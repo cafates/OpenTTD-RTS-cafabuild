@@ -21,6 +21,8 @@
 #include "../stdafx.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
+#include "rts_combat.h"
+#include "rts_effects.h"
 #include "rts_unit.h"
 
 #include "../safeguards.h"
@@ -30,8 +32,9 @@
  *  - 0: no RTS data (savegame from before M1 or from vanilla OpenTTD).
  *  - 1: M1, squads and soldiers.
  *  - 2: squads walk in straight pieces: Squad::seg_x, Squad::seg_y, Squad::seg_done.
+ *  - 3: M2, fighting: weapons, hit points, targets (new fields), damage of houses (RTSH chunk).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 2;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 3;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -55,6 +58,9 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::I32>("seg_x", SLE_OBJECT_ADDRESS(Squad, seg_x)),
 	SaveLoad::Variable<VarFileType::I32>("seg_y", SLE_OBJECT_ADDRESS(Squad, seg_y)),
 	SaveLoad::Variable<VarFileType::I32>("seg_done", SLE_OBJECT_ADDRESS(Squad, seg_done)),
+	SaveLoad::Variable<VarFileType::U8>("weapon", SLE_OBJECT_ADDRESS(Squad, weapon)),
+	SaveLoad::Variable<VarFileType::U16>("target", SLE_OBJECT_ADDRESS(Squad, target)),
+	SaveLoad::Variable<VarFileType::U16>("enemy", SLE_OBJECT_ADDRESS(Squad, enemy)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -64,6 +70,17 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("direction", SLE_OBJECT_ADDRESS(Soldier, direction)),
 	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(Soldier, x)),
 	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(Soldier, y)),
+	SaveLoad::Variable<VarFileType::U8>("hp", SLE_OBJECT_ADDRESS(Soldier, hp)),
+	SaveLoad::Variable<VarFileType::U8>("burst_left", SLE_OBJECT_ADDRESS(Soldier, burst_left)),
+	SaveLoad::Variable<VarFileType::U16>("cooldown", SLE_OBJECT_ADDRESS(Soldier, cooldown)),
+	SaveLoad::Variable<VarFileType::U32>("target", SLE_OBJECT_ADDRESS(Soldier, target)),
+};
+
+/** Description of the damage of a house within the savegame. */
+static const SaveLoad _house_damage_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsHouseDamage, tile)),
+	SaveLoad::Variable<VarFileType::U16>("house", SLE_OBJECT_ADDRESS(RtsHouseDamage, house)),
+	SaveLoad::Variable<VarFileType::U16>("damage", SLE_OBJECT_ADDRESS(RtsHouseDamage, damage)),
 };
 
 /** RTS savegame version. */
@@ -135,13 +152,57 @@ struct RTSSChunkHandler : ChunkHandler {
 	}
 };
 
+/** Damage of houses. */
+struct RTSHChunkHandler : ChunkHandler {
+	RTSHChunkHandler() : ChunkHandler("RTSH", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_house_damage_desc);
+		int index = 0;
+		for (auto &[tile, hd] : _rts_house_damage) {
+			SlSetArrayIndex(index++);
+			SlObject(&hd, _house_damage_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_house_damage_desc);
+		while (SlIterateArray() != -1) {
+			RtsHouseDamage hd;
+			SlObject(&hd, slt);
+			_rts_house_damage[hd.tile] = hd;
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
+static const RTSHChunkHandler RTSH;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
 	RTSS,
+	RTSH,
 };
+
+/**
+ * Clears the state of the fork that is not kept in pools, together with the pools:
+ * when a new game starts and before a game is loaded.
+ */
+struct RtsStateCleaner : PoolBase {
+	RtsStateCleaner() : PoolBase(PoolType::Normal) {}
+
+	void CleanPool() override
+	{
+		_rts_house_damage.clear();
+		RtsClearEffects();
+	}
+};
+
+/** The one cleaner, registered with the pools. */
+static RtsStateCleaner _rts_state_cleaner;
 
 extern const ChunkHandlerTable _rts_chunk_handlers(rts_chunk_handlers);
