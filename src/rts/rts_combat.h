@@ -36,6 +36,7 @@ std::optional<RtsWeapon> RtsParseWeapon(std::string_view name);
 void RtsSoldierCombatTick(Squad *sq, Soldier *s);
 void RtsRemoveDeadSoldiers();
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s);
+void RtsSquadFollowFireOrder(Squad *sq);
 
 /** Damage taken by a house from stray bullets. Part of the game state. */
 struct RtsHouseDamage {

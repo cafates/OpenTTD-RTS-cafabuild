@@ -20,8 +20,12 @@ using SquadID = PoolID<uint16_t, struct SquadIDTag, 64000, 0xFFFF>;
 /** The type of the IDs of soldiers. */
 using SoldierID = PoolID<uint32_t, struct SoldierIDTag, 0xFF000, 0xFFFFF>;
 
+/** The type of the IDs of civilians. */
+using CivilianID = PoolID<uint16_t, struct CivilianIDTag, 64000, 0xFFFF>;
+
 struct Squad;
 struct Soldier;
+struct Civilian;
 
 /**
  * Units have their own fixed point coordinates: 1/16 of a world pixel.
@@ -51,6 +55,18 @@ enum class RtsWeapon : uint8_t {
 	Rifle = 0, ///< Rifles: medium range, slow aimed fire.
 	Smg = 1, ///< Submachine guns: short range, bursts.
 	MachineGun = 2, ///< Machine guns: long range, long bursts, poor accuracy on the move.
+	End, ///< End marker.
+};
+
+/** Hit points of an unhurt civilian: a rifle bullet kills, a few bullets of a submachine gun or machine gun too. */
+static constexpr uint8_t RTS_CIVILIAN_HP = 20;
+
+/** What a civilian is doing right now. */
+enum class CivilianState : uint8_t {
+	Walking = 0, ///< Strolling along the streets of the town.
+	GoingHome = 1, ///< Done strolling: walks into the next house and disappears.
+	Fleeing = 2, ///< Panic: runs away from gunfire and into the next house that is not towards the danger.
+	Hiding = 3, ///< Inside a house, invisible, until the shooting stops.
 	End, ///< End marker.
 };
 

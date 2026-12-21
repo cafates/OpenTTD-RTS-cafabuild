@@ -30,6 +30,7 @@
 #include "../zoom_func.h"
 #include "../timer/timer_game_tick.h"
 #include "rts_unit.h"
+#include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_effects.h"
@@ -146,7 +147,7 @@ Point RtsDirectionVector(Direction dir)
  * @param dy Movement along Y.
  * @return The new direction.
  */
-static Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
+Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy)
 {
 	if (dx == 0 && dy == 0) return cur;
 
@@ -428,12 +429,13 @@ Point Squad::GetFormationSpot(uint slot) const
 }
 
 /**
- * Does the squad stand in a firing line? It does when it stands still and fights an enemy squad.
+ * Does the squad stand in a firing line? It does when it stands still and fights an enemy squad,
+ * or was ordered to shoot at a civilian or a house.
  * @return \c true if in a firing line.
  */
 bool Squad::IsInFiringLine() const
 {
-	return this->state == SquadState::Idle && Squad::IsValidID(this->enemy);
+	return this->state == SquadState::Idle && (Squad::IsValidID(this->enemy) || this->fire_civ != CivilianID::Invalid() || this->fire_tile != INVALID_TILE);
 }
 
 /**
@@ -744,6 +746,7 @@ void Squad::Tick()
 
 	this->UpdateEnemy();
 	this->FollowTarget();
+	RtsSquadFollowFireOrder(this);
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
@@ -753,7 +756,10 @@ void Squad::Tick()
 
 	if (this->state == SquadState::Idle) {
 		if (!this->dig_tiles.empty()) this->DigTick();
-		if (this->dig_tiles.empty()) {
+		if (this->dig_tiles.empty() && !Squad::IsValidID(this->enemy) && (this->fire_civ != CivilianID::Invalid() || this->fire_tile != INVALID_TILE)) {
+			/* Shooting at a civilian or a house, which do not shoot back: a firing line, so nobody stands in front of a friend. */
+			this->ClearPosts();
+		} else if (this->dig_tiles.empty()) {
 			/* Standing: find good places for the soldiers, and check them now and then. */
 			const uint interval = Squad::IsValidID(this->enemy) ? RTS_POSTS_FIGHT_INTERVAL : RTS_POSTS_IDLE_INTERVAL;
 			const bool check = (TimerGameTick::counter + this->index.base()) % interval == 0;
@@ -817,6 +823,7 @@ void RtsGameTick()
 		sq->Tick();
 	}
 	RtsRemoveDeadSoldiers();
+	RtsCivilianTick();
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
 		RtsCombatDailyLoop();
 		RtsTrenchDailyLoop();
@@ -832,7 +839,7 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty()) return 0;
+	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -859,6 +866,8 @@ uint32_t RtsSyncChecksum()
 		mix(to_underlying(sq->weapon));
 		mix(sq->target.base());
 		mix(sq->enemy.base());
+		mix(sq->fire_civ.base());
+		mix(sq->fire_tile.base());
 		mix(sq->need_posts);
 		mix(static_cast<uint32_t>(sq->dig_tiles.size()));
 		for (TileIndex tile : sq->dig_tiles) mix(tile.base());
@@ -879,7 +888,7 @@ uint32_t RtsSyncChecksum()
 		mix(static_cast<uint32_t>(s->post_x));
 		mix(static_cast<uint32_t>(s->post_y));
 	}
-	return RtsTrenchChecksum(RtsCombatChecksum(hash));
+	return RtsCivilianChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash)));
 }
 
 /**
@@ -929,6 +938,7 @@ void RtsAfterLoad()
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();
 	}
+	RtsCivilianAfterLoad();
 	RtsClearEffects();
 
 	for (Soldier *s : Soldier::Iterate()) {

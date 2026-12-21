@@ -41,6 +41,14 @@ static constexpr uint RTS_DUST_FRAMES = 3;
 static constexpr uint RTS_SPARK_FRAMES = 2;
 /** Number of frames per direction of a digging soldier. */
 static constexpr uint RTS_DIGGER_FRAMES = 2;
+/** Number of frames per direction of a civilian: standing, 4 walking, 4 running in panic. */
+static constexpr uint RTS_CIVILIAN_FRAMES = 9;
+/** Number of walking frames of a civilian (frames 1 .. RTS_CIVILIAN_WALK_FRAMES). */
+static constexpr uint RTS_CIVILIAN_WALK_FRAMES = 4;
+/** First frame of a civilian running in panic (4 frames). */
+static constexpr uint RTS_CIVILIAN_RUN_FRAME = 5;
+/** Number of bodies of civilians (man, woman). */
+static constexpr uint RTS_CIVILIAN_BODIES = 2;
 
 /**
  * First soldier sprite (sprite 0 of rts.grf is the sprite count).
@@ -70,6 +78,13 @@ static constexpr SpriteID SPR_RTS_TRENCH_PIT = SPR_RTS_DIGGER + 8 * RTS_DIGGER_F
 /** Earth drawn in front of a soldier standing in a trench. */
 static constexpr SpriteID SPR_RTS_TRENCH_PARAPET = SPR_RTS_TRENCH_PIT + 1;
 
-static_assert(SPR_RTS_TRENCH_PARAPET < SPR_RTS_BASE + RTS_SPRITE_COUNT);
+/** Civilians. Add ((body * 8) + direction) * RTS_CIVILIAN_FRAMES + frame; body 0 is a man, 1 a woman. */
+static constexpr SpriteID SPR_RTS_CIVILIAN = SPR_RTS_TRENCH_PARAPET + 1;
+/** Falling civilians. Add ((body * 8) + direction) * RTS_DYING_FRAMES + frame. */
+static constexpr SpriteID SPR_RTS_CIVILIAN_DYING = SPR_RTS_CIVILIAN + RTS_CIVILIAN_BODIES * 8 * RTS_CIVILIAN_FRAMES;
+/** One after the last sprite of rts.grf. */
+static constexpr SpriteID SPR_RTS_END = SPR_RTS_CIVILIAN_DYING + RTS_CIVILIAN_BODIES * 8 * RTS_DYING_FRAMES;
+
+static_assert(SPR_RTS_END <= SPR_RTS_BASE + RTS_SPRITE_COUNT);
 
 #endif /* RTS_SPRITES_H */

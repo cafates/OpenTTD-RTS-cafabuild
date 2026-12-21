@@ -15,6 +15,9 @@
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../core/random_func.hpp"
+#include "../town.h"
+#include "../town_map.h"
+#include "rts_civilian.h"
 #include "rts_cmd.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
@@ -98,6 +101,8 @@ CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex de
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag.
 		sq->target = SquadID::Invalid(); // A move order ends an attack.
+		sq->fire_civ = CivilianID::Invalid(); // ... and shooting at a civilian or a house ...
+		sq->fire_tile = INVALID_TILE;
 		sq->dig_tiles.clear(); // ... and digging.
 		sq->dest = dest;
 		sq->path.clear();
@@ -152,6 +157,8 @@ CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID ta
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		sq->fire_civ = CivilianID::Invalid();
+		sq->fire_tile = INVALID_TILE;
 		sq->target = target->index;
 		sq->dig_tiles.clear();
 		sq->enemy = target->index;
@@ -202,10 +209,53 @@ CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id)
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
 		sq->target = SquadID::Invalid();
+		sq->fire_civ = CivilianID::Invalid();
+		sq->fire_tile = INVALID_TILE;
 		if (sq->state != SquadState::Idle) sq->Stop();
 		sq->ClearPosts();
 		sq->dig_tiles = std::move(tiles);
 		sq->dig_facing = sq->facing;
+		RtsOnSquadOrderChanged(sq);
+	}
+
+	return CommandCost();
+}
+
+/**
+ * Order a squad to shoot at a civilian or a house on purpose. The squad walks until it can shoot.
+ * Killing civilians this way makes the town dislike the company much more than an accident.
+ * @param flags Type of operation.
+ * @param squad_id The squad.
+ * @param civ_id The civilian to shoot at, or CivilianID::Invalid() to shoot at a house.
+ * @param tile Any tile of the house to shoot at (when no civilian is given).
+ * @return The cost of this operation or an error.
+ */
+CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_id, TileIndex tile)
+{
+	Squad *sq = Squad::GetIfValid(squad_id);
+	if (sq == nullptr) return CMD_ERROR;
+
+	CommandCost ret = RtsCheckSquadOwnership(sq);
+	if (ret.Failed()) return ret;
+
+	TileIndex house = INVALID_TILE;
+	if (civ_id != CivilianID::Invalid()) {
+		const Civilian *c = Civilian::GetIfValid(civ_id);
+		if (c == nullptr || !c->IsVisible()) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
+	} else {
+		if (tile >= Map::Size() || !IsValidTile(tile) || !IsTileType(tile, TileType::House)) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
+		HouseID type = GetHouseType(tile);
+		house = tile + GetHouseNorthPart(type);
+	}
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		sq->target = SquadID::Invalid();
+		sq->fire_civ = civ_id;
+		sq->fire_tile = house;
+		sq->dig_tiles.clear();
+		/* Stay where we are; the squad walks closer by itself when it cannot shoot from here. */
+		if (sq->state != SquadState::Idle) sq->Stop();
 		RtsOnSquadOrderChanged(sq);
 	}
 

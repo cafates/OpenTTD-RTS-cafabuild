@@ -9,16 +9,20 @@
 
 #include "../stdafx.h"
 #include "../command_func.h"
+#include "../company_base.h"
 #include "../company_func.h"
 #include "../console_func.h"
 #include "../console_internal.h"
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../rev.h"
+#include "../tile_map.h"
+#include "../town.h"
 #include "../core/string_consumer.hpp"
 #include "../network/core/network_game_info.h"
 #include "../timer/timer_game_tick.h"
 #include "rts.h"
+#include "rts_civilian.h"
 #include "rts_cmd.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
@@ -253,10 +257,14 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		uint hp = 0;
 		for (SoldierID id : sq->soldiers) hp += Soldier::Get(id)->hp;
 		std::string owner = sq->owner == RTS_HOSTILE_OWNER ? std::string{"enemy"} : fmt::format("company {}", sq->owner + 1);
-		IConsolePrint(CC_DEFAULT, "Squad {}: {}, {} x {}, {} hp, at {}x{}, {}{}{}", sq->index, owner, sq->soldiers.size(),
+		std::string fire;
+		if (sq->fire_civ != CivilianID::Invalid()) fire = fmt::format(", shooting at civilian {}", sq->fire_civ);
+		if (sq->fire_tile != INVALID_TILE) fire = fmt::format(", shooting at house {}x{}", TileX(sq->fire_tile), TileY(sq->fire_tile));
+		IConsolePrint(CC_DEFAULT, "Squad {}: {}, {} x {}, {} hp, at {}x{}, {}{}{}{}", sq->index, owner, sq->soldiers.size(),
 			RtsGetWeaponInfo(sq->weapon).name, hp, TileX(tile), TileY(tile), state_names[to_underlying(sq->state)],
 			sq->dest == INVALID_TILE ? std::string{} : fmt::format(" to {}x{}", TileX(sq->dest), TileY(sq->dest)),
-			sq->target == SquadID::Invalid() ? (sq->enemy == SquadID::Invalid() ? std::string{} : fmt::format(", fighting {}", sq->enemy)) : fmt::format(", attacking {}", sq->target));
+			sq->target == SquadID::Invalid() ? (sq->enemy == SquadID::Invalid() ? std::string{} : fmt::format(", fighting {}", sq->enemy)) : fmt::format(", attacking {}", sq->target),
+			fire);
 		/* Where the soldiers are and how they are covered against the danger. */
 		int32_t tx;
 		int32_t ty;
@@ -273,8 +281,75 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 	for (const auto &[tile, t] : _rts_trenches) {
 		if (t.work >= RTS_TRENCH_WORK) trenches++;
 	}
-	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} damaged house(s), {} trench(es) ({} being dug), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
-		_rts_house_damage.size(), trenches, _rts_trenches.size() - trenches, TimerGameTick::counter, RtsSyncChecksum());
+	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} civilian(s), {} damaged house(s), {} trench(es) ({} being dug), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
+		Civilian::GetNumItems(), _rts_house_damage.size(), trenches, _rts_trenches.size() - trenches, TimerGameTick::counter, RtsSyncChecksum());
+	return true;
+}
+
+/**
+ * Order a squad to shoot at a civilian or a house on a tile (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsFire(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Order one of your squads to shoot at a civilian or a house on a tile, like Shift + right click. Usage: 'rts_fire <squad> <tile x> <tile y>'.");
+		return true;
+	}
+	if (argv.size() != 4) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	if (!id.has_value() || !Squad::IsValidID(*id)) {
+		IConsolePrint(CC_ERROR, "Squad does not exist.");
+		return true;
+	}
+	TileIndex tile = ParseConsoleTile(argv[2], argv[3]);
+	if (tile == INVALID_TILE) return true;
+
+	CivilianID civ = CivilianID::Invalid();
+	for (const Civilian *c : Civilian::Iterate()) {
+		if (c->IsVisible() && c->GetTile() == tile) {
+			civ = c->index;
+			break;
+		}
+	}
+	Command<Commands::RtsFireAt>::Post(STR_ERROR_RTS_CAN_T_SHOOT, SquadID(*id), civ, tile);
+	return true;
+}
+
+/**
+ * Show the civilians: how many there are and what they do.
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsCivilians(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Show how many civilians are outside, fleeing and hiding, per town. Usage: 'rts_civilians [list]'.");
+		return true;
+	}
+
+	static const char * const state_names[] = { "walking", "going home", "fleeing", "hiding" };
+	static_assert(std::size(state_names) == to_underlying(CivilianState::End));
+	std::array<uint, to_underlying(CivilianState::End)> total{};
+	std::map<TownID, std::array<uint, to_underlying(CivilianState::End)>> per_town;
+	for (const Civilian *c : Civilian::Iterate()) {
+		total[to_underlying(c->state)]++;
+		per_town[c->town][to_underlying(c->state)]++;
+	}
+	if (argv.size() > 1 && argv[1] == "list") {
+		for (const Civilian *c : Civilian::Iterate()) {
+			TileIndex tile = c->GetTile();
+			IConsolePrint(CC_DEFAULT, "Civilian {}: town {}, {}, {} hp, at {}x{}, timer {}, house {}", c->index, c->town, state_names[to_underlying(c->state)], c->hp, TileX(tile), TileY(tile), c->timer, c->house == INVALID_TILE ? std::string{"-"} : fmt::format("{}x{}", TileX(c->house), TileY(c->house)));
+		}
+	}
+	for (const auto &[town, counts] : per_town) {
+		const Town *t = Town::GetIfValid(town);
+		if (t == nullptr) continue;
+		std::string rating = (Company::IsValidID(_local_company) && t->have_ratings.Test(_local_company)) ? fmt::format(", your rating {}", t->ratings[_local_company]) : std::string{};
+		IConsolePrint(CC_DEFAULT, "Town {} at {}x{} (population {}): {} walking, {} going home, {} fleeing, {} hiding{}", town,
+			TileX(t->xy), TileY(t->xy), t->cache.population, counts[0], counts[1], counts[2], counts[3], rating);
+	}
+	IConsolePrint(CC_DEFAULT, "{} civilian(s): {} walking, {} going home, {} fleeing, {} hiding", Civilian::GetNumItems(), total[0], total[1], total[2], total[3]);
 	return true;
 }
 
@@ -289,4 +364,6 @@ void RtsRegisterConsoleCommands()
 	IConsole::CmdRegister("rts_dig", ConRtsDig);
 	IConsole::CmdRegister("rts_clear", ConRtsClear);
 	IConsole::CmdRegister("rts_info", ConRtsInfo);
+	IConsole::CmdRegister("rts_fire", ConRtsFire);
+	IConsole::CmdRegister("rts_civilians", ConRtsCivilians);
 }

@@ -34,6 +34,12 @@ Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     206 .. 221  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
     222         pit of a trench (several are drawn along the trench line)
     223         parapet drawn in front of a soldier standing in a trench
+    224 .. 367  civilians: 2 bodies (man, woman) x 8 directions
+                x 9 frames (0 = standing, 1-4 = walking, 5-8 = running in panic)
+    368 .. 415  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
+
+Civilians wear clothes in the company colour range too: the game recolours them
+with a different quiet colour for each civilian.
 """
 
 import os
@@ -101,6 +107,13 @@ MARKER = nearest((236, 28, 28))
 DIRT = nearest((150, 112, 68))
 DIRT_DARK = nearest((100, 72, 40))
 PIT = nearest((48, 36, 24))
+HAT = nearest((72, 56, 44))
+HAT_DARK = nearest((40, 32, 28))
+HAIR = nearest((112, 72, 36))
+HAIR_DARK = nearest((72, 44, 20))
+CIV_TROUSERS = nearest((60, 60, 68))
+STOCKINGS = nearest((176, 128, 104))
+SHOES = nearest((36, 28, 20))
 
 WEAPONS = ['rifle', 'smg', 'mg']
 
@@ -433,6 +446,175 @@ def draw_lying(facing):
     return img, -cx, -cy
 
 
+def draw_civilian(facing, frame, woman, pose='normal'):
+    """Return a SOLDIER_W x SOLDIER_H list of rows with palette indices.
+
+    frame: 0 standing, 1-4 walking, 5-8 running in panic (arms up).
+    pose: 'normal', or 'hit' for the first dying frame.
+    """
+    fx, fy = facing
+    img = [[T] * SOLDIER_W for _ in range(SOLDIER_H)]
+    running = frame >= 5
+    walk_frame = frame - 4 if running else frame
+
+    def px(x, y, c):
+        x += SHIFT_X
+        if 0 <= x < SOLDIER_W and 0 <= y < SOLDIER_H:
+            img[y][x] = c
+
+    profile = (fy == 0)
+    back = (fy < 0)
+    side = fx
+
+    stride = [0, 1, 0, -1, 0][walk_frame] * (2 if running else 1)
+    lift = [0, 1, 0, 1, 0][walk_frame]
+    leg_c = STOCKINGS if woman else CIV_TROUSERS
+    leg_top = 9 if woman else 8
+
+    # Legs.
+    if profile:
+        lx, rx = 3 - stride * side, 3 + stride * side
+        for y in range(leg_top, 11):
+            px(lx, y, leg_c)
+            px(rx, y, leg_c)
+        px(lx, 11, SHOES)
+        px(rx, 11, SHOES)
+    else:
+        for i, x in enumerate((2, 4)):
+            up = (lift + (1 if running else 0)) if (i == (walk_frame // 2) % 2) and walk_frame else 0
+            for y in range(leg_top, 11 - up):
+                px(x, y, leg_c)
+            px(x, 11 - up, SHOES)
+
+    hx = -side if pose == 'hit' else 0
+    hy = 1 if pose == 'hit' and side == 0 else 0
+
+    # Coat or dress in the colour of the clothes, lit from the top-left.
+    rows = range(4, 9) if woman else range(4, 8)
+    for y in rows:
+        xs = range(1, 6) if (woman and y >= 7) else range(2, 5)
+        for x in xs:
+            c = CC_MID
+            if x == min(xs):
+                c = CC_LIGHT
+            if x == max(xs) or y == max(rows):
+                c = CC_DARK
+            px(x + (hx if y < 7 else 0), y, c)
+    if pose == 'hit':
+        px(3 + hx, 5, BLOOD)
+
+    # Arms: swinging when walking, raised when running in panic.
+    if running and pose == 'normal':
+        if profile:
+            px(3 + side, 3, CC_DARK)
+            px(3 + side, 2, SKIN_DARK)
+            px(3, 4, CC_DARK)
+        else:
+            px(1, 3, CC_DARK)
+            px(1, 2, SKIN_DARK)
+            px(5, 3, CC_DARK)
+            px(5, 2, SKIN_DARK)
+    else:
+        swing = stride if walk_frame else 0
+        if profile:
+            ax = 3 + swing * side + hx
+            px(ax, 5, CC_DARK)
+            px(ax, 6, SKIN_DARK)
+        else:
+            px(1 + hx, 4 + (1 if swing > 0 else 0), CC_DARK)
+            px(1 + hx, 5 + (1 if swing > 0 else 0), SKIN_DARK)
+            px(5 + hx, 4 + (1 if swing < 0 else 0), CC_DARK)
+            px(5 + hx, 5 + (1 if swing < 0 else 0), SKIN_DARK)
+
+    # Head: a hat for men, hair for women.
+    for x in range(2, 5):
+        px(x + hx, 2 + hy, SKIN)
+        px(x + hx, 3 + hy, SKIN_DARK)
+    if woman:
+        for x in range(2, 5):
+            px(x + hx, 0 + hy, HAIR)
+            px(x + hx, 1 + hy, HAIR if x != 4 else HAIR_DARK)
+        px(1 + hx, 2 + hy, HAIR_DARK)
+        px(5 + hx, 2 + hy, HAIR_DARK)
+        if back:
+            for x in range(2, 5):
+                px(x + hx, 2 + hy, HAIR)
+                px(x + hx, 3 + hy, HAIR_DARK)
+        elif profile:
+            px(3 - side + hx, 2 + hy, HAIR)
+            px(3 - side + hx, 3 + hy, HAIR_DARK)
+    else:
+        for x in range(2, 5):
+            px(x + hx, 0 + hy, HAT)
+        for x in range(1, 6):
+            px(x + hx, 1 + hy, HAT_DARK)
+        if back:
+            for x in range(2, 5):
+                px(x + hx, 2 + hy, HAIR_DARK)
+        elif profile:
+            px(3 - side + hx, 2 + hy, HAIR_DARK)
+    return img
+
+
+def draw_civilian_falling(facing, woman):
+    """Second dying frame of a civilian: sinking to the knees."""
+    fx, fy = facing
+    img = [[T] * SOLDIER_W for _ in range(SOLDIER_H)]
+
+    def px(x, y, c):
+        x += SHIFT_X
+        if 0 <= x < SOLDIER_W and 0 <= y < SOLDIER_H:
+            img[y][x] = c
+
+    side = fx
+    back = -side
+    leg_c = STOCKINGS if woman else CIV_TROUSERS
+    for x in (2, 4):
+        px(x, 10, leg_c)
+        px(x, 11, leg_c)
+    px(3 - side * 2, 11, SHOES)
+    for y in range(6, 10 if not woman else 11):
+        for x in range(2, 5):
+            c = CC_MID if x != 4 else CC_DARK
+            px(x + (back if y < 8 else 0), y, c)
+    px(3 + back, 7, BLOOD)
+    px(1 + back, 7, CC_DARK)
+    px(5 + back, 8, SKIN_DARK)
+    top = HAIR if woman else HAT
+    for x in range(2, 5):
+        px(x + back * 2, 4, top)
+        px(x + back * 2, 5, SKIN if fy >= 0 else top)
+    return img
+
+
+def draw_civilian_lying(facing, woman):
+    """Last dying frame of a civilian: lying on the ground."""
+    fx, fy = facing
+    w, h = 15, 9
+    img = [[T] * w for _ in range(h)]
+    cx, cy = 7, 5
+
+    def px(x, y, c):
+        if 0 <= x < w and 0 <= y < h:
+            img[y][x] = c
+
+    dx, dy = -fx, -fy
+    if dx == 0:
+        dx = -dy
+    leg_c = STOCKINGS if woman else CIV_TROUSERS
+    head = HAIR if woman else HAT
+    parts = [SHOES, leg_c, leg_c, CC_DARK if woman else leg_c, CC_DARK, CC_MID, CC_LIGHT, SKIN, head]
+    n = len(parts)
+    for i, c in enumerate(parts):
+        t = i - n // 2
+        x = cx + round(t * dx * (0.9 if dy == 0 else 0.7))
+        y = cy + round(t * dy * 0.45)
+        px(x, y, c)
+        if c in (CC_DARK, CC_MID, CC_LIGHT, leg_c):
+            px(x, y + 1, CC_DARK if c != leg_c else leg_c)
+    return img, -cx, -cy
+
+
 def draw_blood_pool(variant):
     shapes = [
         ['.XXX.', 'XXOXX', '.XXX.'],
@@ -535,6 +717,16 @@ def main():
     sprites.append(draw_trench_pit())
     sprites.append(draw_trench_parapet())
     assert len(sprites) == 223, len(sprites)
+    for woman in (False, True):
+        for _, facing in DIRECTIONS:
+            for frame in range(9):
+                sprites.append((draw_civilian(facing, frame, woman), -FEET_X, -FEET_Y))
+    for woman in (False, True):
+        for _, facing in DIRECTIONS:
+            sprites.append((draw_civilian(facing, 0, woman, 'hit'), -FEET_X, -FEET_Y))
+            sprites.append((draw_civilian_falling(facing, woman), -FEET_X, -FEET_Y))
+            sprites.append(draw_civilian_lying(facing, woman))
+    assert len(sprites) == 415, len(sprites)
 
     # Lay the sprites out in a sheet, one row per direction.
     cell_w, cell_h, pad = 18, 16, 1

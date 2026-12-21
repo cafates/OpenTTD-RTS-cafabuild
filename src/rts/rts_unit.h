@@ -86,6 +86,8 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	std::vector<SoldierID> soldiers{}; ///< The soldiers, in formation order.
 	SquadID target = SquadID::Invalid(); ///< The enemy squad the squad was ordered to attack.
 	SquadID enemy = SquadID::Invalid(); ///< The enemy squad it fights now: the target, or the nearest enemy in range.
+	CivilianID fire_civ = CivilianID::Invalid(); ///< The civilian the squad was ordered to shoot at (Shift + right click).
+	TileIndex fire_tile = INVALID_TILE; ///< Northern tile of the house the squad was ordered to shoot at (Shift + right click).
 	bool need_posts = false; ///< The soldiers need new posts (see ChoosePosts()) as soon as possible.
 	std::vector<TileIndex> dig_tiles{}; ///< Tiles of the trench the squad was ordered to dig; empty when it does not dig.
 	Direction dig_facing = Direction::NE; ///< Where the squad looked when it was ordered to dig; the trench runs across it.
@@ -132,6 +134,7 @@ inline bool RtsAreEnemies(Owner a, Owner b)
 int64_t RtsDistanceSquared(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 uint64_t RtsIntSqrt(uint64_t num);
 Direction RtsVectorToDirection(int64_t dx, int64_t dy);
+Direction RtsTurnTowards(Direction cur, int64_t dx, int64_t dy);
 Point RtsDirectionVector(Direction dir);
 bool RtsIsStraightWalkable(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 TileIndex RtsTileAt(int32_t x, int32_t y);
