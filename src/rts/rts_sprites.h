@@ -16,22 +16,52 @@
 #define RTS_SPRITES_H
 
 #include "../table/sprites.h"
+#include "rts_type.h"
 
 /** File name of the RTS sprites, in the baseset folder. */
 inline constexpr std::string_view RTS_GRF_FILENAME = "rts.grf";
 
-/** Number of animation frames per direction of a soldier: standing + walk cycle. */
-static constexpr uint RTS_SOLDIER_FRAMES = 5;
+/** Number of frames per direction of a soldier: standing, 4 walking, aiming, shooting. */
+static constexpr uint RTS_SOLDIER_FRAMES = 7;
 /** Number of walking frames (frames 1 .. RTS_SOLDIER_WALK_FRAMES). */
 static constexpr uint RTS_SOLDIER_WALK_FRAMES = 4;
+/** Frame of a soldier aiming. */
+static constexpr uint RTS_SOLDIER_AIM_FRAME = 5;
+/** Frame of a soldier shooting (with muzzle flash). */
+static constexpr uint RTS_SOLDIER_FIRE_FRAME = 6;
+/** Number of frames per direction of a falling soldier: hit, falling, lying. */
+static constexpr uint RTS_DYING_FRAMES = 3;
+/** Number of different blood pools. */
+static constexpr uint RTS_BLOOD_POOL_VARIANTS = 3;
+/** Number of frames of a blood spurt. */
+static constexpr uint RTS_BLOOD_SPURT_FRAMES = 2;
+/** Number of frames of a dust puff. */
+static constexpr uint RTS_DUST_FRAMES = 3;
+/** Number of frames of a spark. */
+static constexpr uint RTS_SPARK_FRAMES = 2;
 
-/** First soldier sprite (sprite 0 of rts.grf is the sprite count). Add direction * RTS_SOLDIER_FRAMES + frame. */
+/**
+ * First soldier sprite (sprite 0 of rts.grf is the sprite count).
+ * Add (weapon * 8 + direction) * RTS_SOLDIER_FRAMES + frame.
+ */
 static constexpr SpriteID SPR_RTS_SOLDIER = SPR_RTS_BASE + 1;
 /** Ring drawn under the feet of selected soldiers. */
-static constexpr SpriteID SPR_RTS_SELECTION_RING = SPR_RTS_SOLDIER + 8 * RTS_SOLDIER_FRAMES;
+static constexpr SpriteID SPR_RTS_SELECTION_RING = SPR_RTS_SOLDIER + to_underlying(RtsWeapon::End) * 8 * RTS_SOLDIER_FRAMES;
 /** Flag drawn at the destination of a selected squad. */
 static constexpr SpriteID SPR_RTS_DEST_FLAG = SPR_RTS_SELECTION_RING + 1;
+/** Falling soldier. Add direction * RTS_DYING_FRAMES + frame. */
+static constexpr SpriteID SPR_RTS_DYING = SPR_RTS_DEST_FLAG + 1;
+/** Blood pools under bodies. Add the variant. */
+static constexpr SpriteID SPR_RTS_BLOOD_POOL = SPR_RTS_DYING + 8 * RTS_DYING_FRAMES;
+/** Blood spurt of a hit soldier. Add the frame. */
+static constexpr SpriteID SPR_RTS_BLOOD_SPURT = SPR_RTS_BLOOD_POOL + RTS_BLOOD_POOL_VARIANTS;
+/** Dust of a bullet hitting the ground. Add the frame. */
+static constexpr SpriteID SPR_RTS_DUST = SPR_RTS_BLOOD_SPURT + RTS_BLOOD_SPURT_FRAMES;
+/** Spark of a bullet hitting a building or vehicle. Add the frame. */
+static constexpr SpriteID SPR_RTS_SPARK = SPR_RTS_DUST + RTS_DUST_FRAMES;
+/** Marker above the squad that the selected squads attack. */
+static constexpr SpriteID SPR_RTS_ATTACK_MARKER = SPR_RTS_SPARK + RTS_SPARK_FRAMES;
 
-static_assert(SPR_RTS_DEST_FLAG < SPR_RTS_BASE + RTS_SPRITE_COUNT);
+static_assert(SPR_RTS_ATTACK_MARKER < SPR_RTS_BASE + RTS_SPRITE_COUNT);
 
 #endif /* RTS_SPRITES_H */

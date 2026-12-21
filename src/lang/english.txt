@@ -6078,3 +6078,6 @@ STR_ERROR_RTS_CAN_T_MOVE_SQUAD                                  :Can't send the 
 STR_ERROR_RTS_CAN_T_REMOVE_SQUAD                                :Can't remove the squad...
 STR_ERROR_RTS_CAN_T_WALK_HERE                                   :soldiers can't walk here
 STR_ERROR_RTS_TOO_MANY_UNITS                                    :too many units in the game
+STR_ERROR_RTS_CAN_T_ATTACK                                      :Can't attack...
+STR_ERROR_RTS_NOT_AN_ENEMY                                      :this squad is not an enemy
+STR_NEWS_RTS_VEHICLE_DESTROYED                                  :{BIG_FONT}{BLACK}Vehicle destroyed by gunfire!{}{COMMA} {P person people} killed!

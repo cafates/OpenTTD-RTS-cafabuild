@@ -38,5 +38,6 @@ EventState RtsHandleMouseLoop();
 void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
 
 TileIndex RtsGetMainViewportCentreTile();
+PaletteID RtsGetOwnerPalette(Owner owner);
 
 #endif /* RTS_GUI_H */

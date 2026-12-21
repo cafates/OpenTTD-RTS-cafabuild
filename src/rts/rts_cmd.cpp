@@ -13,7 +13,9 @@
 #include "../company_func.h"
 #include "../map_func.h"
 #include "../openttd.h"
+#include "../core/random_func.hpp"
 #include "rts_cmd.h"
+#include "rts_combat.h"
 #include "rts_unit.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
@@ -23,24 +25,40 @@
 #include "../safeguards.h"
 
 /**
- * Spawn a squad of soldiers for the current company. A test cheat until barracks exist.
+ * Can the current company give orders to this squad?
+ * Its own squads, and the test enemies (only from the console, the mouse cannot select them).
+ * @param sq The squad.
+ * @return An error if not.
+ */
+static CommandCost RtsCheckSquadOwnership(const Squad *sq)
+{
+	if (sq->owner == RTS_HOSTILE_OWNER) return CommandCost();
+	return CheckOwnership(sq->owner);
+}
+
+/**
+ * Spawn a squad of soldiers for the current company, or a test enemy squad. A test cheat until barracks exist.
  * @param flags Type of operation.
  * @param tile Tile to spawn the squad on.
  * @param soldiers Number of soldiers in the squad.
+ * @param weapon Weapon of the squad.
+ * @param hostile Spawn a test enemy squad, hostile to everybody, instead of an own squad.
  * @return The cost of this operation or an error.
  */
-CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers)
+CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers, RtsWeapon weapon, bool hostile)
 {
 	if (_game_mode != GameMode::Normal) return CMD_ERROR;
 	if (!Company::IsValidID(_current_company)) return CMD_ERROR;
 	if (soldiers == 0 || soldiers > RTS_MAX_SQUAD_SIZE) return CMD_ERROR;
+	if (weapon >= RtsWeapon::End) return CMD_ERROR;
 	if (!RtsIsTileWalkable(tile)) return CommandCost(STR_ERROR_RTS_CAN_T_WALK_HERE);
 	if (!Squad::CanAllocateItem() || !Soldier::CanAllocateItem(soldiers)) return CommandCost(STR_ERROR_RTS_TOO_MANY_UNITS);
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		int32_t cx = TileX(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
 		int32_t cy = TileY(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
-		Squad *sq = Squad::Create(_current_company, cx, cy);
+		Squad *sq = Squad::Create(hostile ? RTS_HOSTILE_OWNER : _current_company, weapon, cx, cy);
+		const RtsWeaponInfo &wi = RtsGetWeaponInfo(weapon);
 
 		/* Reserve the slots first: the formation depends on the size of the squad. */
 		sq->soldiers.resize(soldiers, SoldierID::Invalid());
@@ -48,6 +66,8 @@ CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldi
 			Point spot = sq->GetWalkableFormationSpot(slot);
 			Soldier *s = Soldier::Create(sq->index, slot, spot.x, spot.y);
 			s->direction = sq->facing;
+			/* Not everybody ready to shoot at the same moment. */
+			s->cooldown = static_cast<uint16_t>(RandomRange(wi.reload));
 			sq->soldiers[slot] = s->index;
 			s->UpdateDrawCache();
 		}
@@ -68,13 +88,14 @@ CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex de
 	Squad *sq = Squad::GetIfValid(squad_id);
 	if (sq == nullptr) return CMD_ERROR;
 
-	CommandCost ret = CheckOwnership(sq->owner);
+	CommandCost ret = RtsCheckSquadOwnership(sq);
 	if (ret.Failed()) return ret;
 
 	if (dest >= Map::Size() || !IsValidTile(dest)) return CMD_ERROR;
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag.
+		sq->target = SquadID::Invalid(); // A move order ends an attack.
 		sq->dest = dest;
 		sq->path.clear();
 		sq->path_pos = 0;
@@ -96,12 +117,46 @@ CommandCost CmdRtsRemoveSquad(DoCommandFlags flags, SquadID squad_id)
 	Squad *sq = Squad::GetIfValid(squad_id);
 	if (sq == nullptr) return CMD_ERROR;
 
-	CommandCost ret = CheckOwnership(sq->owner);
+	CommandCost ret = RtsCheckSquadOwnership(sq);
 	if (ret.Failed()) return ret;
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq);
 		delete sq;
+	}
+
+	return CommandCost();
+}
+
+/**
+ * Order a squad to attack an enemy squad: it walks towards it until it can shoot, and follows it.
+ * @param flags Type of operation.
+ * @param squad_id The squad.
+ * @param target_id The enemy squad.
+ * @return The cost of this operation or an error.
+ */
+CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID target_id)
+{
+	Squad *sq = Squad::GetIfValid(squad_id);
+	if (sq == nullptr) return CMD_ERROR;
+
+	CommandCost ret = RtsCheckSquadOwnership(sq);
+	if (ret.Failed()) return ret;
+
+	const Squad *target = Squad::GetIfValid(target_id);
+	if (target == nullptr) return CMD_ERROR;
+	if (!RtsAreEnemies(sq->owner, target->owner)) return CommandCost(STR_ERROR_RTS_NOT_AN_ENEMY);
+
+	if (flags.Test(DoCommandFlag::Execute)) {
+		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		sq->target = target->index;
+		sq->enemy = target->index;
+		/* Walk towards the target; the squad stops by itself once it can shoot. */
+		sq->dest = target->GetTile();
+		sq->path.clear();
+		sq->path_pos = 0;
+		sq->state = SquadState::NeedPath;
+		RtsOnSquadOrderChanged(sq);
 	}
 
 	return CommandCost();

@@ -11,6 +11,7 @@
 #define RTS_TYPE_H
 
 #include "../core/pool_type.hpp"
+#include "../company_type.h"
 #include "../tile_type.h"
 
 /** The type of the IDs of squads. */
@@ -35,6 +36,23 @@ static constexpr int RTS_TILE_UNITS = TILE_SIZE * RTS_SUBPIXELS;
 static constexpr uint8_t RTS_DEFAULT_SQUAD_SIZE = 6;
 /** Largest allowed squad. */
 static constexpr uint8_t RTS_MAX_SQUAD_SIZE = 12;
+
+/** Hit points of an unhurt soldier. */
+static constexpr uint8_t RTS_SOLDIER_HP = 100;
+
+/**
+ * Owner of the test enemy squads (console command rts_enemy). They are hostile to every
+ * company and nobody can give them orders with the mouse.
+ */
+static constexpr Owner RTS_HOSTILE_OWNER = OWNER_NONE;
+
+/** Weapon of a squad. All soldiers of a squad carry the same weapon. */
+enum class RtsWeapon : uint8_t {
+	Rifle = 0, ///< Rifles: medium range, slow aimed fire.
+	Smg = 1, ///< Submachine guns: short range, bursts.
+	MachineGun = 2, ///< Machine guns: long range, long bursts, poor accuracy on the move.
+	End, ///< End marker.
+};
 
 /** What a squad is doing right now. */
 enum class SquadState : uint8_t {
