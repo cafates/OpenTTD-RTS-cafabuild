@@ -64,9 +64,9 @@
 /** The weapons, in the order of #RtsWeapon. See rts/README or the brief for the balance. */
 static const RtsWeaponInfo _rts_weapons[] = {
 	/* name     range                    burst gap reload random dmg_min dmg_max spread moving_spread */
-	{ "rifle", 7 * RTS_TILE_UNITS,       1,    0,  90,    40,     40,     70,     150,   375 },
-	{ "smg",   4 * RTS_TILE_UNITS,       5,    4, 110,    30,     12,     24,     220,   330 },
-	{ "mg",    9 * RTS_TILE_UNITS,       6,    4, 190,    40,     20,     35,     280,  1120 },
+	{ "rifle", 7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     210,   500 },
+	{ "smg",   4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     300,   420 },
+	{ "mg",    9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     360,  1300 },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
@@ -92,11 +92,11 @@ static constexpr uint16_t RTS_AIM_TICKS = 15;
 static constexpr uint16_t RTS_BLOCKED_WAIT_TICKS = 10;
 
 /** Damage a road vehicle takes before it is destroyed (from full reliability). */
-static constexpr uint RTS_ROAD_VEHICLE_HP = 400;
+static constexpr uint RTS_ROAD_VEHICLE_HP = 160;
 /** Damage a train takes before it is destroyed (from full reliability). */
-static constexpr uint RTS_TRAIN_HP = 1200;
+static constexpr uint RTS_TRAIN_HP = 480;
 /** Damage a ship takes before it is disabled (from full reliability). */
-static constexpr uint RTS_SHIP_HP = 1600;
+static constexpr uint RTS_SHIP_HP = 640;
 /** Chance (1 in N) that a hit makes a vehicle break down. */
 static constexpr uint RTS_VEHICLE_BREAKDOWN_CHANCE = 4;
 
@@ -200,7 +200,7 @@ static bool RtsHasLineOfFire(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
  */
 static uint RtsHouseHitPoints(const HouseSpec *hs)
 {
-	return Clamp<uint>(600 + 20 * hs->population, 600, 4000);
+	return Clamp<uint>(250 + 8 * hs->population, 250, 1600);
 }
 
 /**
@@ -635,9 +635,9 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 
 	Soldier *t = RtsSoldierHasEnemyTarget(sq, s) ? Soldier::Get(s->target) : nullptr;
 	if (t != nullptr && RtsDistanceSquared(s->x, s->y, t->x, t->y) > range2) t = nullptr;
-	/* Between bursts, now and then look for a better target (also one that is in sight again). */
+	/* Between bursts, now and then check that the target can still be seen; if not, look for another one. */
 	const bool rethink = s->burst_left == 0 && (TimerGameTick::counter + s->index.base()) % RTS_RETARGET_INTERVAL == 0;
-	if (t == nullptr || rethink) {
+	if (t == nullptr || (rethink && !RtsHasLineOfFire(s->x, s->y, t->x, t->y))) {
 		Soldier *nt = RtsFindTarget(sq, s, wi);
 		if (nt != nullptr && nt != t) {
 			/* Aiming at someone new takes a moment. */
@@ -650,6 +650,10 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 
 	if (t == nullptr) {
 		s->burst_left = 0;
+		/* With nobody to shoot at, keep the soldier at a random point of his reload.
+		 * Otherwise the whole squad meets the enemy ready to fire, shoots in one volley,
+		 * reloads together, and the fight becomes volleys with long silences between them. */
+		if (s->cooldown == 0) s->cooldown = static_cast<uint16_t>(1 + RandomRange(wi.reload + wi.reload_random));
 		return;
 	}
 	if (s->cooldown > 0) return;
