@@ -35,11 +35,11 @@ struct MixerChannel {
 	bool is16bit;
 };
 
-using MixerChannelMask = uint8_t; ///< Type representing a bitmask of mixer channels.
+using MixerChannelMask = uint32_t; ///< Type representing a bitmask of mixer channels.
 
 static std::atomic<MixerChannelMask> _active_channels;
 static std::atomic<MixerChannelMask> _stop_channels;
-static MixerChannel _channels[8];
+static MixerChannel _channels[32]; ///< One for each bit of #MixerChannelMask. RTS: 32 instead of 8, a battle makes many sounds at once.
 static uint32_t _play_rate = 11025;
 static uint32_t _max_size = UINT_MAX;
 static MxStreamCallback _music_stream = nullptr;
@@ -179,6 +179,15 @@ MixerChannel *MxAllocateChannel()
 	MixerChannel *mc = &_channels[channel_index];
 	mc->memory = nullptr;
 	return mc;
+}
+
+/**
+ * Count the channels that are playing a sound.
+ * @return The number of channels in use.
+ */
+uint MxCountActiveChannels()
+{
+	return CountBits(_active_channels.load(std::memory_order_acquire));
 }
 
 void MxSetChannelRawSrc(MixerChannel *mc, const std::shared_ptr<std::vector<std::byte>> &mem, uint rate, bool is16bit)

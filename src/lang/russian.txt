@@ -6431,3 +6431,5 @@ STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLAC
 STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!
 STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!{}Раньше им владела компания {COMPANY}
 STR_NEWS_RTS_BUILDING_DESTROYED                                 :{BIG_FONT}{BLACK}Постройка уничтожена!{}{STRING}
+STR_CONFIG_SETTING_SOUND_RTS_BATTLE                             :Бой: {STRING}
+STR_CONFIG_SETTING_SOUND_RTS_BATTLE_HELPTEXT                    :Воспроизводить звуки выстрелов, попаданий, взрывов и обрушения домов

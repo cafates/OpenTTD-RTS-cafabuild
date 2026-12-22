@@ -331,6 +331,7 @@ struct SoundSettings {
 	bool disaster; ///< Play disaster and accident sounds.
 	bool vehicle; ///< Play vehicle sound effects.
 	bool ambient; ///< Play ambient, industry and town sounds.
+	bool rts_battle; ///< Play the sounds of the RTS fighting.
 };
 
 /** Playlists */

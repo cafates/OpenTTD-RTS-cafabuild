@@ -31,6 +31,7 @@ struct RtsWeaponInfo {
 	uint8_t penetration; ///< How thick armour of vehicles it pierces (see RtsVehicleInfo).
 	uint16_t splash_radius; ///< Explosive weapons: how far the explosion hurts people, in RTS units; 0 for bullets.
 	uint8_t splash_damage; ///< Explosive weapons: damage in the middle of the explosion.
+	RtsSound sound; ///< Sound of a shot.
 
 	/** @return Does it shoot explosives instead of bullets? */
 	constexpr bool IsExplosive() const { return this->splash_radius != 0; }

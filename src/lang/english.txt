@@ -6170,3 +6170,5 @@ STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLAC
 STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!
 STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!{}The town belonged to {COMPANY}
 STR_NEWS_RTS_BUILDING_DESTROYED                                 :{BIG_FONT}{BLACK}Building destroyed!{}{STRING}
+STR_CONFIG_SETTING_SOUND_RTS_BATTLE                             :Battles: {STRING2}
+STR_CONFIG_SETTING_SOUND_RTS_BATTLE_HELPTEXT                    :Play the sounds of shots, hits, explosions and collapsing houses

@@ -30,7 +30,6 @@
 #include "../object_base.h"
 #include "../object_map.h"
 #include "../settings_type.h"
-#include "../sound_func.h"
 #include "../station_base.h"
 #include "../strings_func.h"
 #include "../town.h"
@@ -44,6 +43,7 @@
 #include "rts_effects.h"
 #include "rts_gui.h"
 #include "rts_pathfind.h"
+#include "rts_sound.h"
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
@@ -661,7 +661,7 @@ static void RtsCollapseBuilding(RtsBuilding *b)
 		CreateEffectVehicleAbove(x, y, 4, EV_EXPLOSION_SMALL);
 		CreateEffectVehicleAbove(x, y, 2, EV_CRASH_SMOKE);
 	}
-	if (_settings_client.sound.disaster) SndPlayTileFx(SND_12_EXPLOSION, area.tile);
+	RtsPlaySound(RtsSound::Collapse, TileX(area.tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, TileY(area.tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, owner == _local_company);
 }
 
 /**

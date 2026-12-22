@@ -606,6 +606,7 @@ SettingsContainer &GetSettingsTree()
 			sound->Add(new SettingEntry("sound.disaster"));
 			sound->Add(new SettingEntry("sound.vehicle"));
 			sound->Add(new SettingEntry("sound.ambient"));
+			sound->Add(new SettingEntry("sound.rts_battle"));
 		}
 
 		SettingsPage *interface = main->Add(new SettingsPage(STR_CONFIG_SETTING_INTERFACE));

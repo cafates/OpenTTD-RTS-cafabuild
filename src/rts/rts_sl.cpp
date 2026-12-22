@@ -30,6 +30,7 @@
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_ride.h"
+#include "rts_sound.h"
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
@@ -552,6 +553,7 @@ struct RtsStateCleaner : PoolBase {
 		_rts_ride_legs.clear();
 		RtsClearBuildMenu();
 		RtsClearEffects();
+		RtsClearSounds();
 	}
 };
 

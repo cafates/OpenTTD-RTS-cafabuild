@@ -120,6 +120,27 @@ enum class CivilianState : uint8_t {
 	End, ///< End marker.
 };
 
+/** Sounds of the fighting. The order must match _rts_sounds in rts_sound.cpp and SOUNDS in media/baseset/rts/sounds.py. */
+enum class RtsSound : uint8_t {
+	Rifle, ///< Shot of a rifle.
+	Smg, ///< One shot of a submachine gun.
+	MachineGun, ///< One shot of a machine gun.
+	Pistol, ///< Shot of an engineer.
+	Rocket, ///< Launch of a rocket.
+	TankGun, ///< Shot of a tank gun.
+	HitGround, ///< Bullet in the earth or a tree.
+	HitWall, ///< Bullet in a house or another building.
+	HitMetal, ///< Bullet on a vehicle.
+	HitArmour, ///< Shell or rocket that does not pierce the armour.
+	HitBody, ///< Bullet hits a person.
+	Explosion, ///< Shell or rocket.
+	BigExplosion, ///< A vehicle blows up.
+	Collapse, ///< A house comes down.
+	FarShot, ///< Shot outside the screen.
+	FarBoom, ///< Gun or explosion outside the screen.
+	End, ///< End marker.
+};
+
 /** How far a squad is with riding on a train or road vehicle, see rts_ride.h. */
 enum class RtsRideState : uint8_t {
 	None = 0, ///< It walks.

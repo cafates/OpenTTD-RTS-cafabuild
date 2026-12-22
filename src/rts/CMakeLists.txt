@@ -28,6 +28,8 @@ add_files(
     rts_ride.h
     rts_ride_gui.cpp
     rts_sl.cpp
+    rts_sound.cpp
+    rts_sound.h
     rts_sprites.h
     rts_town.cpp
     rts_town.h
