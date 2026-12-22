@@ -21,6 +21,7 @@
 #include "../strings_type.h"
 #include "../tilearea_type.h"
 #include "../town_type.h"
+#include "../cargo_type.h"
 #include "../core/geometry_type.hpp"
 
 using RtsBuildingPool = Pool<RtsBuilding, RtsBuildingID, 16>;
@@ -41,6 +42,12 @@ struct RtsBuildingInfo {
 
 const RtsBuildingInfo &RtsGetBuildingInfo(RtsBuildingType type);
 
+/** Amounts of cargo, indexed by #RtsStock. */
+using RtsStockArray = std::array<uint16_t, to_underlying(RtsStock::End)>;
+
+/** Most cargo of each kind of use that a building can store. */
+static constexpr RtsStockArray RTS_STOCK_MAX = { 300, 150 };
+
 /** Properties of a unit that can be hired. */
 struct RtsHireInfo {
 	std::string_view name; ///< Name in console commands.
@@ -50,21 +57,35 @@ struct RtsHireInfo {
 	RtsUnitType type; ///< Infantry or a kind of vehicle.
 	RtsWeapon weapon; ///< Weapon of infantry.
 	uint8_t soldiers; ///< Number of soldiers of infantry.
+	RtsStockArray cargo; ///< Cargo for the full discount and the full speed.
 };
 
 const RtsHireInfo &RtsGetHireInfo(RtsHire hire);
 
+/** A unit that was ordered and paid for. */
+struct RtsOrder {
+	RtsHire hire = RtsHire::End; ///< The unit.
+	RtsStockArray used{}; ///< Cargo that went into it.
+
+	Money GetCost() const;
+	uint GetTicks() const;
+};
+
 /**
  * A place that hires units: a building, or a town (engineers).
- * Hiring costs money only; stocks of delivered cargo that make it cheaper and faster will go here.
+ * Hiring costs money only, but cargo from the stock makes it cheaper and faster.
  */
 struct RtsProduction {
 	static constexpr size_t MAX_QUEUE = 8; ///< Most units waiting at one place.
 
-	std::vector<RtsHire> queue{}; ///< Units that were paid for; the first one is being trained.
+	std::vector<RtsOrder> queue{}; ///< Units that were paid for; the first one is being trained.
 	uint16_t progress = 0; ///< Ticks the first unit has been in training.
 	TileIndex rally = INVALID_TILE; ///< New units walk to this tile.
+	RtsStockArray stock{}; ///< Delivered cargo.
 
+	RtsOrder MakeOrder(RtsHire hire) const;
+	void AddOrder(const RtsOrder &order);
+	void CancelOrder(size_t position);
 	bool Tick(Owner owner, const TileArea &area);
 	void Refund(Owner owner);
 	uint32_t Checksum(uint32_t hash) const;
@@ -121,6 +142,15 @@ void RtsBuildingTick();
 uint32_t RtsBuildingChecksum(uint32_t hash);
 void RtsBuildingAfterLoad();
 void RtsCaptureBuildings(TownID town, Owner old_owner, Owner new_owner);
+
+/** Delivering cargo to a military building pays this part of the normal income. */
+static constexpr int RTS_DELIVERY_PAY_DIVISOR = 5;
+
+bool RtsUsesStock(RtsBuildingType type);
+
+/* Hooks in economy.cpp, station_cmd.cpp and station_gui.cpp. */
+void RtsAddAcceptedCargo(TileIndex tile, Owner owner, CargoArray &acceptance);
+uint RtsDeliverCargo(const Station *st, Owner owner, CargoType cargo, uint amount, bool &found);
 
 /* Hooks in object_cmd.cpp. */
 void RtsOnBuildingCleared(TileIndex tile);

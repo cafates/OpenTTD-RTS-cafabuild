@@ -234,6 +234,7 @@ static void RtsPlaceChanged(RtsBuildingID building_id, TownID town_id)
 
 /**
  * Hire a unit: it is paid now, and appears when it is trained and all units before it are ready.
+ * Cargo in the stock of the building makes it cheaper and faster.
  * @param flags Type of operation.
  * @param building_id The building, or RtsBuildingID::Invalid() for a town.
  * @param town_id The town.
@@ -249,15 +250,16 @@ CommandCost CmdRtsHire(DoCommandFlags flags, RtsBuildingID building_id, TownID t
 	if (b != nullptr && !b->IsFinished()) return CommandCost(STR_ERROR_RTS_NOT_FINISHED);
 	if (p->queue.size() >= RtsProduction::MAX_QUEUE) return CommandCost(STR_ERROR_RTS_QUEUE_FULL);
 
+	const RtsOrder order = p->MakeOrder(hire);
 	if (flags.Test(DoCommandFlag::Execute)) {
-		p->queue.push_back(hire);
+		p->AddOrder(order);
 		RtsPlaceChanged(building_id, town_id);
 	}
-	return CommandCost(ExpensesType::NewVehicles, RtsGetHireInfo(hire).cost);
+	return CommandCost(ExpensesType::NewVehicles, order.GetCost());
 }
 
 /**
- * Cancel a unit that is waiting or being trained. The money comes back.
+ * Cancel a unit that is waiting or being trained. The money and the cargo come back.
  * @param flags Type of operation.
  * @param building_id The building, or RtsBuildingID::Invalid() for a town.
  * @param town_id The town.
@@ -270,10 +272,9 @@ CommandCost CmdRtsCancelHire(DoCommandFlags flags, RtsBuildingID building_id, To
 	RtsProduction *p = RtsFindOwnPlace(building_id, town_id, options);
 	if (p == nullptr || position >= p->queue.size()) return CMD_ERROR;
 
-	const Money cost = RtsGetHireInfo(p->queue[position]).cost;
+	const Money cost = p->queue[position].GetCost();
 	if (flags.Test(DoCommandFlag::Execute)) {
-		p->queue.erase(p->queue.begin() + position);
-		if (position == 0) p->progress = 0;
+		p->CancelOrder(position);
 		RtsPlaceChanged(building_id, town_id);
 	}
 	return CommandCost(ExpensesType::NewVehicles, -cost);

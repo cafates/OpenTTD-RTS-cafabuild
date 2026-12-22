@@ -443,7 +443,7 @@ void RtsTownAfterLoad()
 			t.captor = CompanyID::Invalid();
 			t.progress_capture = 0;
 		}
-		std::erase_if(t.queue, [](RtsHire hire) { return hire >= RtsHire::End; });
+		std::erase_if(t.queue, [](const RtsOrder &order) { return order.hire >= RtsHire::End; });
 	}
 }
 

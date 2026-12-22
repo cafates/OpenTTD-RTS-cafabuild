@@ -436,8 +436,9 @@ static bool ConRtsCivilians(std::span<std::string_view> argv)
 static std::string RtsGetProductionText(const RtsProduction &p)
 {
 	std::string text;
-	for (RtsHire hire : p.queue) text += fmt::format("{}{}", text.empty() ? ", training: " : ", ", RtsGetHireInfo(hire).name);
-	if (!p.queue.empty()) text += fmt::format(" ({}/{})", p.progress, RtsGetHireInfo(p.queue.front()).ticks);
+	for (const RtsOrder &order : p.queue) text += fmt::format("{}{}", text.empty() ? ", training: " : ", ", RtsGetHireInfo(order.hire).name);
+	if (!p.queue.empty()) text += fmt::format(" ({}/{})", p.progress, p.queue.front().GetTicks());
+	if (std::ranges::any_of(p.stock, [](uint16_t amount) { return amount > 0; })) text += fmt::format(", stock {}+{}", p.stock[0], p.stock[1]);
 	if (p.rally != INVALID_TILE) text += fmt::format(", rally {}x{}", TileX(p.rally), TileY(p.rally));
 	return text;
 }

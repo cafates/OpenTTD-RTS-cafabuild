@@ -37,6 +37,7 @@
 #include "linkgraph/linkgraph.h"
 #include "zoom_func.h"
 #include "station_cmd.h"
+#include "rts/rts_building.h"
 
 #include "widgets/station_widget.h"
 #include "widgets/misc_widget.h"
@@ -88,6 +89,7 @@ int DrawStationCoverageAreaText(const Rect &r, StationCoverageType sct, int rad,
 			cargoes = GetProductionAroundTiles(tile, _thd.size.x / TILE_SIZE, _thd.size.y / TILE_SIZE, rad);
 		} else {
 			cargoes = GetAcceptanceAroundTiles(tile, _thd.size.x / TILE_SIZE, _thd.size.y / TILE_SIZE, rad).first;
+			for (TileIndex t : TileArea(tile, _thd.size.x / TILE_SIZE, _thd.size.y / TILE_SIZE).Expand(rad)) RtsAddAcceptedCargo(t, _local_company, cargoes);
 		}
 
 		/* Convert cargo counts to a set of cargo bits, and draw the result. */

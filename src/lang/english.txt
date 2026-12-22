@@ -6125,6 +6125,11 @@ STR_RTS_PLACE_CAPTURE                                           :{RED}Captured b
 STR_RTS_PLACE_CONDITION                                         :{BLACK}Condition: {GOLD}{NUM}%
 STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Under construction: {GOLD}{NUM}%
 STR_RTS_PLACE_TOWN                                              :{BLACK}Belongs to {GOLD}{TOWN}
+STR_RTS_PLACE_STOCK_PASSENGERS                                  :{BLACK}Passengers, for a discount: {GOLD}{COMMA} of {COMMA}
+STR_RTS_PLACE_STOCK_GOODS                                       :{BLACK}Goods, for speed: {GOLD}{COMMA} of {COMMA}
+STR_RTS_PLACE_STOCK_STEEL                                       :{BLACK}Steel, for a discount: {GOLD}{COMMA} of {COMMA}
+STR_RTS_PLACE_STOCK_OIL                                         :{BLACK}Oil or goods, for speed: {GOLD}{COMMA} of {COMMA}
+STR_RTS_PLACE_INFO_TOOLTIP                                      :{BLACK}Barracks and workshops store cargo that is brought to a station nearby. Every unit uses some of it: up to 50% cheaper and twice as fast. Such deliveries pay little
 STR_RTS_PLACE_GARRISON                                          :{BLACK}Inside: {GOLD}{COMMA} soldier{P "" s}
 STR_RTS_PLACE_QUEUE_EMPTY                                       :{BLACK}Nobody is in training
 STR_RTS_PLACE_QUEUE_FIRST                                       :{BLACK}{STRING}: {NUM}%

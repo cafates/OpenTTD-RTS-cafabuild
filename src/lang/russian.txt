@@ -6386,6 +6386,11 @@ STR_RTS_PLACE_CAPTURE                                           :{RED}Захва
 STR_RTS_PLACE_CONDITION                                         :{BLACK}Прочность: {GOLD}{NUM}%
 STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Строится: {GOLD}{NUM}%
 STR_RTS_PLACE_TOWN                                              :{BLACK}Город: {GOLD}{TOWN}
+STR_RTS_PLACE_STOCK_PASSENGERS                                  :{BLACK}Пассажиры, для скидки: {GOLD}{COMMA} из {COMMA}
+STR_RTS_PLACE_STOCK_GOODS                                       :{BLACK}Товары, для скорости: {GOLD}{COMMA} из {COMMA}
+STR_RTS_PLACE_STOCK_STEEL                                       :{BLACK}Сталь, для скидки: {GOLD}{COMMA} из {COMMA}
+STR_RTS_PLACE_STOCK_OIL                                         :{BLACK}Нефть или товары, для скорости: {GOLD}{COMMA} из {COMMA}
+STR_RTS_PLACE_INFO_TOOLTIP                                      :{BLACK}Казарма и мастерская запасают грузы, которые вы привозите на станцию рядом. Каждый заказ тратит часть запаса: скидка до 50% и обучение до двух раз быстрее. За такую доставку платят мало
 STR_RTS_PLACE_GARRISON                                          :{BLACK}Солдат внутри: {GOLD}{COMMA}
 STR_RTS_PLACE_QUEUE_EMPTY                                       :{BLACK}Очередь пуста
 STR_RTS_PLACE_QUEUE_FIRST                                       :{BLACK}{STRING}: {NUM}%

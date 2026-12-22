@@ -614,7 +614,7 @@ static void RtsDrawPlaceBars(const Viewport &vp)
 		if (!b->IsFinished()) {
 			RtsDrawBar(vp, { pt.x, pt.y - 4 * RTS_ZB }, size, b->work, bi.work, PC_YELLOW);
 		} else if (b->GetOwner() == _local_company && !b->queue.empty()) {
-			RtsDrawBar(vp, { pt.x, pt.y - 4 * RTS_ZB }, size, b->progress, RtsGetHireInfo(b->queue.front()).ticks, PC_LIGHT_BLUE);
+			RtsDrawBar(vp, { pt.x, pt.y - 4 * RTS_ZB }, size, b->progress, b->queue.front().GetTicks(), PC_LIGHT_BLUE);
 		}
 		/* A site always has few hit points: only show when it was hit. */
 		if (b->IsFinished() && b->hp < bi.hp) RtsDrawBar(vp, { pt.x, pt.y - 8 * RTS_ZB }, size, b->hp, bi.hp, b->hp > bi.hp / 2 ? PC_GREEN : (b->hp > bi.hp / 4 ? PC_YELLOW : PC_RED));
@@ -628,7 +628,7 @@ static void RtsDrawPlaceBars(const Viewport &vp)
 			RtsDrawBar(vp, { pt.x, pt.y - 38 * RTS_ZB }, 28, t.progress_capture, RTS_CAPTURE_WORK, GetColourGradient(_company_colours[t.captor], Shade::Light));
 		}
 		if (t.owner == _local_company && !t.queue.empty()) {
-			RtsDrawBar(vp, { pt.x, pt.y - 34 * RTS_ZB }, 28, t.progress, RtsGetHireInfo(t.queue.front()).ticks, PC_LIGHT_BLUE);
+			RtsDrawBar(vp, { pt.x, pt.y - 34 * RTS_ZB }, 28, t.progress, t.queue.front().GetTicks(), PC_LIGHT_BLUE);
 		}
 	}
 }
