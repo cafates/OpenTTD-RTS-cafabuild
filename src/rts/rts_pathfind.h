@@ -11,6 +11,7 @@
 #define RTS_PATHFIND_H
 
 #include "../tile_type.h"
+#include "rts_type.h"
 
 /** Walking cost of a normal grass tile. Costs are relative to this. */
 static constexpr uint RTS_COST_NORMAL = 4;
@@ -18,11 +19,11 @@ static constexpr uint RTS_COST_NORMAL = 4;
 bool RtsIsBridgeDeck(TileIndex tile);
 bool RtsIsStepAllowed(TileIndex from, TileIndex to);
 int RtsGroundPixelZ(int wx, int wy);
-uint RtsTileMoveCost(TileIndex tile);
-int RtsWalkSpeed(TileIndex tile);
+uint RtsTileMoveCost(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
+int RtsWalkSpeed(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
 TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
-std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to);
-void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path);
+std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType type = RtsUnitType::Infantry);
+void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path, RtsUnitType type = RtsUnitType::Infantry);
 
 /**
  * Can units walk on this tile?

@@ -47,6 +47,13 @@ static constexpr uint RTS_MAX_BODIES = 300;
 /** At most this many effects at the same time. */
 static constexpr size_t RTS_MAX_EFFECTS = 2000;
 
+/** Number of frames of the explosion of a shell (sprites of the base graphics). */
+static constexpr uint RTS_EXPLOSION_FRAMES = 12;
+/** Number of frames of the explosion of a vehicle (sprites of the base graphics). */
+static constexpr uint RTS_BIG_EXPLOSION_FRAMES = 16;
+/** Number of frames of smoke (sprites of the base graphics). */
+static constexpr uint RTS_SMOKE_FRAMES = 5;
+
 /** One visual effect. */
 struct RtsEffect {
 	RtsEffectType type; ///< Kind of effect.
@@ -78,6 +85,9 @@ static uint16_t RtsEffectLife(const RtsEffect &e)
 		case RtsEffectType::Dust: return RTS_DUST_FRAMES * 3;
 		case RtsEffectType::Spark: return RTS_SPARK_FRAMES * 2;
 		case RtsEffectType::BloodSpurt: return RTS_BLOOD_SPURT_FRAMES * 3;
+		case RtsEffectType::Explosion: return RTS_EXPLOSION_FRAMES * 2;
+		case RtsEffectType::BigExplosion: return RTS_BIG_EXPLOSION_FRAMES * 3;
+		case RtsEffectType::Smoke: return RTS_SMOKE_FRAMES * 14;
 		case RtsEffectType::BloodPool:
 		case RtsEffectType::Body: return RTS_BODY_LIFE;
 		case RtsEffectType::Tracer: {
@@ -139,6 +149,9 @@ static Rect RtsEffectArea(const RtsEffect &e)
 		return { std::min(head.x, tail.x) - RTS_ZB, std::min(head.y, tail.y) - RTS_ZB, std::max(head.x, tail.x) + RTS_ZB, std::max(head.y, tail.y) + RTS_ZB };
 	}
 	Point pt = RtsToScreen(e.x, e.y, e.z * RTS_SUBPIXELS);
+	if (e.type == RtsEffectType::Explosion || e.type == RtsEffectType::BigExplosion || e.type == RtsEffectType::Smoke) {
+		return { pt.x - 40 * RTS_ZB, pt.y - 70 * RTS_ZB, pt.x + 40 * RTS_ZB, pt.y + 20 * RTS_ZB };
+	}
 	return { pt.x - 10 * RTS_ZB, pt.y - 16 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 6 * RTS_ZB };
 }
 
@@ -216,7 +229,7 @@ void RtsAddTracer(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 
 /**
  * Show where a bullet hit.
- * @param type Dust, Spark or BloodSpurt.
+ * @param type Dust, Spark, BloodSpurt, Explosion, BigExplosion or Smoke.
  * @param x X in RTS units.
  * @param y Y in RTS units.
  * @param delay Ticks until the bullet arrives.
@@ -373,6 +386,19 @@ void RtsEffectsAddToViewport(const DrawPixelInfo *dpi)
 
 			case RtsEffectType::Spark:
 				AddSortableSpriteToDraw(SPR_RTS_SPARK + std::min<uint>(e.age / 2, RTS_SPARK_FRAMES - 1), PAL_NONE, wx, wy, e.z, air_bounds);
+				break;
+
+			case RtsEffectType::Explosion:
+				AddSortableSpriteToDraw(SPR_EXPLOSION_SMALL_0 + std::min<uint>(e.age / 2, RTS_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z + 2, air_bounds);
+				break;
+
+			case RtsEffectType::BigExplosion:
+				AddSortableSpriteToDraw(SPR_EXPLOSION_LARGE_0 + std::min<uint>(e.age / 3, RTS_BIG_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z + 4, air_bounds);
+				break;
+
+			case RtsEffectType::Smoke:
+				/* Rises slowly from the top of the wreck. */
+				AddSortableSpriteToDraw(SPR_SMOKE_0 + std::min<uint>(e.age / 14, RTS_SMOKE_FRAMES - 1), PAL_NONE, wx, wy, e.z + 8 + e.age / 4, air_bounds);
 				break;
 
 			case RtsEffectType::BloodSpurt:

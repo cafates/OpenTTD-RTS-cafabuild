@@ -32,6 +32,7 @@
 #include "rts_cover.h"
 #include "rts_pathfind.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 
 #include "../safeguards.h"
 
@@ -45,6 +46,8 @@ static constexpr int RTS_POST_HUG_DEPTH = 40;
 static constexpr int RTS_POST_CORNER = 40;
 /** Distance between the places in the open, tried when there is an enemy (RTS units, 8 world pixels). */
 static constexpr int RTS_POST_OPEN_STEP = 128;
+/** Free room between a post and a vehicle or wreck (RTS units, 2 world pixels). */
+static constexpr int RTS_POST_VEHICLE_ROOM = 32;
 /** Number of enemy soldiers tried as targets from each place. */
 static constexpr uint RTS_POST_TARGET_SAMPLES = 4;
 /** Soldiers do not stand closer than this to the line of fire of a friend (RTS units), as in the shooting code. */
@@ -126,7 +129,7 @@ void Squad::ChoosePosts()
 		const uint n = static_cast<uint>(enemy->soldiers.size());
 		for (uint i = 0; i < RTS_POST_TARGET_SAMPLES && i < n; i++) {
 			const Soldier *e = Soldier::Get(enemy->soldiers[i * n / std::min(n, RTS_POST_TARGET_SAMPLES)]);
-			if (e->IsAlive()) targets[num_targets++] = e;
+			if (e->IsOnMap() && (!e->IsVehicle() || RtsCanHurtUnit(this, e->type))) targets[num_targets++] = e;
 		}
 	}
 
@@ -134,12 +137,24 @@ void Squad::ChoosePosts()
 	int32_t threat_y;
 	this->GetThreatPoint(threat_x, threat_y);
 
+	/* Vehicles standing around take up room. */
+	static std::vector<const Soldier *> vehicles;
+	vehicles.clear();
+	for (const Squad *sq : Squad::Iterate()) {
+		if (!sq->IsVehicle() || sq->soldiers.empty()) continue;
+		if (RtsDistanceSquared(this->x, this->y, sq->x, sq->y) < static_cast<int64_t>(RTS_POST_LEASH + RTS_TILE_UNITS) * (RTS_POST_LEASH + RTS_TILE_UNITS)) vehicles.push_back(Soldier::Get(sq->soldiers.front()));
+	}
+
 	/* Collect the places. */
 	static std::vector<RtsPostPlace> places;
 	places.clear();
 	auto add = [&](int32_t x, int32_t y) {
 		if (RtsDistanceSquared(this->x, this->y, x, y) > leash2) return;
 		if (!RtsIsTileWalkable(RtsTileAt(x, y))) return;
+		for (const Soldier *v : vehicles) {
+			const int64_t room = RtsGetVehicleInfo(v->type).radius + RTS_POST_VEHICLE_ROOM;
+			if (RtsDistanceSquared(x, y, v->x, v->y) < room * room) return;
+		}
 		const RtsCoverInfo ci = RtsGetCover(x, y, threat_x, threat_y);
 		const int64_t from_centre = RtsIntSqrt(static_cast<uint64_t>(RtsDistanceSquared(this->x, this->y, x, y)));
 		const int score = static_cast<int>(RtsCoverMissChance(ci.cover)) * RTS_SCORE_PER_COVER_PERCENT - static_cast<int>(from_centre / (2 * RTS_SUBPIXELS));
@@ -153,6 +168,16 @@ void Squad::ChoosePosts()
 		size_t before = places.size();
 		add(spot.x, spot.y);
 		if (places.size() == before) places.push_back({ spot.x, spot.y, 0 }); // Always keep it, also beyond the leash.
+	}
+
+	/* Around the wrecks of vehicles. */
+	for (const RtsWreck &w : _rts_wrecks) {
+		if (RtsDistanceSquared(this->x, this->y, w.x, w.y) > 2 * leash2) continue;
+		const int distance = RtsGetVehicleInfo(w.type).radius + RTS_POST_VEHICLE_ROOM;
+		for (Direction dir = Direction::Begin; dir < Direction::End; dir = static_cast<Direction>(to_underlying(dir) + 1)) {
+			const Point d = RtsDirectionVector(dir);
+			add(w.x + d.x * distance / 256, w.y + d.y * distance / 256);
+		}
 	}
 
 	const int ctx = this->x / RTS_TILE_UNITS;

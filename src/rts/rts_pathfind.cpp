@@ -47,6 +47,24 @@ static constexpr int RTS_LINE_STEP = 32;
 /** Half width of the corridor that must be free along a straight line, in RTS units (3 world pixels). */
 static constexpr int RTS_LINE_MARGIN = 48;
 
+/** How a kind of unit moves. The costs must not be lower than RTS_COST_NORMAL - 1, see RtsHeuristic(). */
+struct RtsMoveInfo {
+	uint8_t speed; ///< Speed in RTS units per tick, multiplied by the cost of the tile.
+	uint8_t road; ///< Cost of roads and platforms.
+	uint8_t open; ///< Cost of grass.
+	uint8_t trees; ///< Cost of tiles with trees.
+	uint8_t slope; ///< Extra cost of a slope; four times that for a steep one.
+};
+
+/** How the units move, in the order of #RtsUnitType. */
+static const RtsMoveInfo _rts_move_info[] = {
+	{ 24, RTS_COST_NORMAL - 1, RTS_COST_NORMAL,  RTS_COST_NORMAL + 2, 1 }, // Infantry: 8 units per tick on roads, 6 on grass: a tile in about one second.
+	{ 32, 3,                   4,                6,                   1 }, // Tank: 10 on roads, 8 on grass.
+	{ 57, 3,                   7,                16,                  2 }, // Armoured car: 19 on roads, 8 on grass.
+	{ 45, 3,                   5,                10,                  1 }, // Armoured personnel carrier: 15 on roads, 9 on grass.
+};
+static_assert(std::size(_rts_move_info) == to_underlying(RtsUnitType::End));
+
 /**
  * Is this the middle of a road or railway bridge over water? Units walk on the deck there.
  * Under bridges over land they walk on the ground.
@@ -92,51 +110,54 @@ int RtsGroundPixelZ(int wx, int wy)
 }
 
 /**
- * Walking cost of a tile.
+ * Movement cost of a tile. All kinds of units can move on the same tiles, only the costs differ.
  * @param tile The tile.
+ * @param type The kind of unit.
  * @return Cost relative to #RTS_COST_NORMAL, or 0 if units cannot walk there.
  */
-uint RtsTileMoveCost(TileIndex tile)
+uint RtsTileMoveCost(TileIndex tile, RtsUnitType type)
 {
+	const RtsMoveInfo &mi = _rts_move_info[to_underlying(type)];
+
 	if (tile >= Map::Size() || !IsValidTile(tile)) return 0;
 
 	uint cost;
 	switch (GetTileType(tile)) {
 		case TileType::Clear:
-			cost = (IsClearGround(tile, ClearGround::Grass) || IsClearGround(tile, ClearGround::Desert)) ? RTS_COST_NORMAL : RTS_COST_NORMAL + 1;
+			cost = (IsClearGround(tile, ClearGround::Grass) || IsClearGround(tile, ClearGround::Desert)) ? mi.open : mi.open + 1;
 			break;
 
 		case TileType::Trees:
-			cost = RTS_COST_NORMAL + 2;
+			cost = mi.trees;
 			break;
 
 		case TileType::Railway:
 			if (IsRailDepotTile(tile)) return 0;
-			cost = RTS_COST_NORMAL;
+			cost = mi.open;
 			break;
 
 		case TileType::Road:
 			if (IsRoadDepotTile(tile)) return 0;
-			cost = RTS_COST_NORMAL - 1;
+			cost = mi.road;
 			break;
 
 		case TileType::Station:
 			/* Platforms and drive-through stops are open; station buildings, docks, airports are not. */
 			if (!IsRailStationTile(tile) && !IsRailWaypointTile(tile) && !IsDriveThroughStopTile(tile)) return 0;
-			cost = RTS_COST_NORMAL - 1;
+			cost = mi.road;
 			break;
 
 		case TileType::Water:
 			/* Water is impassable, except on a bridge. */
-			return RtsIsBridgeDeck(tile) ? RTS_COST_NORMAL - 1 : 0;
+			return RtsIsBridgeDeck(tile) ? mi.road : 0;
 
 		case TileType::TunnelBridge:
-			cost = RTS_COST_NORMAL - 1;
+			cost = mi.road;
 			break;
 
 		case TileType::Object:
 			if (!IsObjectType(tile, OBJECT_OWNED_LAND)) return 0;
-			cost = RTS_COST_NORMAL;
+			cost = mi.open;
 			break;
 
 		default:
@@ -146,9 +167,9 @@ uint RtsTileMoveCost(TileIndex tile)
 
 	Slope slope = GetTileSlope(tile);
 	if (IsSteepSlope(slope)) {
-		cost += 4;
+		cost += 4 * mi.slope;
 	} else if (slope != SLOPE_FLAT) {
-		cost += 1;
+		cost += mi.slope;
 	}
 	return cost;
 }
@@ -156,14 +177,14 @@ uint RtsTileMoveCost(TileIndex tile)
 /**
  * Walking speed on a tile.
  * @param tile The tile.
+ * @param type The kind of unit.
  * @return Speed in RTS units per tick.
  */
-int RtsWalkSpeed(TileIndex tile)
+int RtsWalkSpeed(TileIndex tile, RtsUnitType type)
 {
-	/* 6 units per tick on grass: a tile in about one second. */
-	uint cost = RtsTileMoveCost(tile);
+	uint cost = RtsTileMoveCost(tile, type);
 	if (cost == 0) cost = RTS_COST_NORMAL;
-	return std::max<int>(2, 24 / cost);
+	return std::max<int>(2, _rts_move_info[to_underlying(type)].speed / cost);
 }
 
 /**
@@ -254,9 +275,10 @@ static uint RtsHeuristicPercent(TileIndex from, TileIndex to)
  * When the destination cannot be reached, the path leads to the reachable tile closest to it.
  * @param from Start tile (does not need to be walkable).
  * @param to Destination tile.
+ * @param type The kind of unit.
  * @return Tiles to walk through, not including \a from. Empty if there is nowhere to go.
  */
-std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
+std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType type)
 {
 	std::vector<TileIndex> path;
 	if (from == to) return path;
@@ -315,7 +337,7 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
 			if (nx < 0 || ny < 0 || nx >= static_cast<int>(Map::SizeX()) || ny >= static_cast<int>(Map::SizeY())) continue;
 
 			TileIndex next = TileXY(nx, ny);
-			uint cost = RtsTileMoveCost(next);
+			uint cost = RtsTileMoveCost(next, type);
 			if (cost == 0 || !RtsIsStepAllowed(TileIndex{cur.tile}, next)) continue;
 
 			bool diagonal = (dxs[i] != 0 && dys[i] != 0);
@@ -365,9 +387,10 @@ static TileIndex RtsTileAtUnits(int32_t x, int32_t y)
  * @param by End Y in RTS units.
  * @param start_tile Tile where the squad stands now; it is only required to be walkable.
  * @param max_cost Highest tile cost allowed on the line, so a shortcut does not leave a road for worse ground.
+ * @param type The kind of unit.
  * @return \c true if the line is free.
  */
-static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, TileIndex start_tile, uint max_cost)
+static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, TileIndex start_tile, uint max_cost, RtsUnitType type)
 {
 	int64_t dx = bx - ax;
 	int64_t dy = by - ay;
@@ -380,7 +403,7 @@ static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, T
 			int32_t cx = px + ((corner & 1) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
 			int32_t cy = py + ((corner & 2) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
 			TileIndex t = RtsTileAtUnits(cx, cy);
-			uint cost = RtsTileMoveCost(t);
+			uint cost = RtsTileMoveCost(t, type);
 			if (cost == 0) return false;
 			if (cost > max_cost && t != start_tile) return false;
 			/* On a bridge only straight ahead. */
@@ -399,8 +422,9 @@ static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, T
  * @param from_x Current X of the squad in RTS units.
  * @param from_y Current Y of the squad in RTS units.
  * @param[in,out] path The path; tiles are removed from it.
+ * @param type The kind of unit.
  */
-void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path)
+void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path, RtsUnitType type)
 {
 	if (path.size() < 2) return;
 
@@ -417,12 +441,12 @@ void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path)
 	while (i < path.size()) {
 		/* Go as far along the path as a straight line allows. */
 		size_t best = i;
-		uint max_cost = RtsTileMoveCost(path[i]);
+		uint max_cost = RtsTileMoveCost(path[i], type);
 		size_t last = std::min(path.size() - 1, i + RTS_SMOOTH_MAX_SKIP);
 		for (size_t j = i + 1; j <= last; j++) {
-			max_cost = std::max(max_cost, RtsTileMoveCost(path[j]));
+			max_cost = std::max(max_cost, RtsTileMoveCost(path[j], type));
 			auto [tx, ty] = centre(path[j]);
-			if (!RtsCanWalkStraight(cx, cy, tx, ty, cur_tile, max_cost)) break;
+			if (!RtsCanWalkStraight(cx, cy, tx, ty, cur_tile, max_cost, type)) break;
 			best = j;
 		}
 

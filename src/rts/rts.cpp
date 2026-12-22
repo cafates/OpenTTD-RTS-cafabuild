@@ -29,6 +29,7 @@
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 
 #include "table/strings.h"
 
@@ -70,7 +71,7 @@ static TileIndex ParseConsoleTile(std::string_view x_arg, std::string_view y_arg
 
 /**
  * Spawn a squad: shared code of rts_spawn and rts_enemy.
- * Arguments: [<weapon>] [<soldiers>] [<tile x> <tile y>].
+ * Arguments: [<weapon>] [<soldiers>] [<tile x> <tile y>], or <vehicle> [<tile x> <tile y>].
  * @param argv The arguments of the console command.
  * @param hostile Spawn a test enemy squad.
  * @return \c false if the arguments are wrong.
@@ -85,10 +86,13 @@ static bool RtsConsoleSpawn(std::span<std::string_view> argv, bool hostile)
 
 	size_t arg = 1;
 	RtsWeapon weapon = RtsWeapon::Rifle;
-	if (arg < argv.size() && !ParseInteger<uint32_t>(argv[arg], 0).has_value()) {
+	const std::optional<RtsUnitType> vehicle = arg < argv.size() ? RtsParseVehicle(argv[arg]) : std::nullopt;
+	if (vehicle.has_value()) {
+		arg++;
+	} else if (arg < argv.size() && !ParseInteger<uint32_t>(argv[arg], 0).has_value()) {
 		auto w = RtsParseWeapon(argv[arg]);
 		if (!w.has_value()) {
-			IConsolePrint(CC_ERROR, "Unknown weapon '{}'. Weapons: rifle, smg, mg.", argv[arg]);
+			IConsolePrint(CC_ERROR, "Unknown unit '{}'. Squads: rifle, smg, mg, at. Vehicles: tank, car, apc.", argv[arg]);
 			return true;
 		}
 		weapon = *w;
@@ -96,7 +100,7 @@ static bool RtsConsoleSpawn(std::span<std::string_view> argv, bool hostile)
 	}
 
 	uint8_t soldiers = RTS_DEFAULT_SQUAD_SIZE;
-	if (argv.size() - arg == 1 || argv.size() - arg == 3) {
+	if (!vehicle.has_value() && (argv.size() - arg == 1 || argv.size() - arg == 3)) {
 		auto n = ParseInteger<uint32_t>(argv[arg], 0);
 		if (!n.has_value() || *n == 0 || *n > RTS_MAX_SQUAD_SIZE) {
 			IConsolePrint(CC_ERROR, "The number of soldiers must be between 1 and {}.", RTS_MAX_SQUAD_SIZE);
@@ -117,6 +121,10 @@ static bool RtsConsoleSpawn(std::span<std::string_view> argv, bool hostile)
 	TileIndex free_tile = RtsNearestWalkableTile(tile, 8);
 	if (free_tile != INVALID_TILE) tile = free_tile;
 
+	if (vehicle.has_value()) {
+		Command<Commands::RtsSpawnVehicle>::Post(STR_ERROR_RTS_CAN_T_SPAWN_SQUAD, tile, *vehicle, hostile);
+		return true;
+	}
 	Command<Commands::RtsSpawnSquad>::Post(STR_ERROR_RTS_CAN_T_SPAWN_SQUAD, tile, soldiers, weapon, hostile);
 	return true;
 }
@@ -129,7 +137,8 @@ static bool ConRtsSpawn(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a squad of soldiers for your company (test cheat). Usage: 'rts_spawn [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg. Without a tile the squad appears in the middle of the screen. Default size: {}, maximum: {}.", RTS_DEFAULT_SQUAD_SIZE, RTS_MAX_SQUAD_SIZE);
+		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_spawn tank|car|apc [<tile x> <tile y>]'.");
+		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles). Without a tile the squad appears in the middle of the screen. Default size: {}, maximum: {}.", RTS_DEFAULT_SQUAD_SIZE, RTS_MAX_SQUAD_SIZE);
 		return true;
 	}
 	return RtsConsoleSpawn(argv, false);
@@ -143,7 +152,8 @@ static bool ConRtsEnemy(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a grey enemy squad that fights everybody (test cheat). Usage: 'rts_enemy [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg. Without a tile it appears in the middle of the screen. It holds its position; 'rts_move' can move it.");
+		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_enemy tank|car|apc [<tile x> <tile y>]'.");
+		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles). Without a tile it appears in the middle of the screen. It holds its position; 'rts_move' can move it.");
 		return true;
 	}
 	return RtsConsoleSpawn(argv, true);
@@ -219,6 +229,51 @@ static bool ConRtsDig(std::span<std::string_view> argv)
 }
 
 /**
+ * Order a squad to get into a carrier (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsBoard(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Order one of your squads to get into an armoured personnel carrier. Usage: 'rts_board <squad> <carrier>'. Players can also right click on the carrier.");
+		return true;
+	}
+	if (argv.size() != 3) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	auto carrier = ParseInteger<uint32_t>(argv[2], 0);
+	if (!id.has_value() || !Squad::IsValidID(*id) || !carrier.has_value() || !Squad::IsValidID(*carrier)) {
+		IConsolePrint(CC_ERROR, "Squad does not exist.");
+		return true;
+	}
+
+	Command<Commands::RtsBoard>::Post(STR_ERROR_RTS_CAN_T_BOARD, SquadID(*id), SquadID(*carrier));
+	return true;
+}
+
+/**
+ * Order a carrier to let its squad out (mainly for automated tests; players press U).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsUnload(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Order one of your armoured personnel carriers to let its squad out. Usage: 'rts_unload <carrier>'. Players can also select it and press U.");
+		return true;
+	}
+	if (argv.size() != 2) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	if (!id.has_value() || !Squad::IsValidID(*id)) {
+		IConsolePrint(CC_ERROR, "Squad does not exist.");
+		return true;
+	}
+
+	Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, SquadID(*id));
+	return true;
+}
+
+/**
  * Remove all squads of the local company and all test enemies.
  * @copydoc IConsoleCmdProc
  */
@@ -258,13 +313,16 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		for (SoldierID id : sq->soldiers) hp += Soldier::Get(id)->hp;
 		std::string owner = sq->owner == RTS_HOSTILE_OWNER ? std::string{"enemy"} : fmt::format("company {}", sq->owner + 1);
 		std::string fire;
+		if (sq->IsAboard()) fire = fmt::format(", inside {}", sq->carrier);
+		if (sq->board != SquadID::Invalid()) fire = fmt::format(", getting into {}", sq->board);
 		if (sq->fire_civ != CivilianID::Invalid()) fire = fmt::format(", shooting at civilian {}", sq->fire_civ);
 		if (sq->fire_tile != INVALID_TILE) fire = fmt::format(", shooting at house {}x{}", TileX(sq->fire_tile), TileY(sq->fire_tile));
 		IConsolePrint(CC_DEFAULT, "Squad {}: {}, {} x {}, {} hp, at {}x{}, {}{}{}{}", sq->index, owner, sq->soldiers.size(),
-			RtsGetWeaponInfo(sq->weapon).name, hp, TileX(tile), TileY(tile), state_names[to_underlying(sq->state)],
+			sq->IsVehicle() ? RtsGetVehicleInfo(sq->type).name : RtsGetWeaponInfo(sq->weapon).name, hp, TileX(tile), TileY(tile), state_names[to_underlying(sq->state)],
 			sq->dest == INVALID_TILE ? std::string{} : fmt::format(" to {}x{}", TileX(sq->dest), TileY(sq->dest)),
 			sq->target == SquadID::Invalid() ? (sq->enemy == SquadID::Invalid() ? std::string{} : fmt::format(", fighting {}", sq->enemy)) : fmt::format(", attacking {}", sq->target),
 			fire);
+		if (sq->IsVehicle()) continue;
 		/* Where the soldiers are and how they are covered against the danger. */
 		int32_t tx;
 		int32_t ty;
@@ -281,8 +339,8 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 	for (const auto &[tile, t] : _rts_trenches) {
 		if (t.work >= RTS_TRENCH_WORK) trenches++;
 	}
-	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} civilian(s), {} damaged house(s), {} trench(es) ({} being dug), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
-		Civilian::GetNumItems(), _rts_house_damage.size(), trenches, _rts_trenches.size() - trenches, TimerGameTick::counter, RtsSyncChecksum());
+	IConsolePrint(CC_DEFAULT, "{} squad(s), {} soldier(s), {} civilian(s), {} damaged house(s), {} trench(es) ({} being dug), {} wreck(s), tick {}, checksum {:08x}", Squad::GetNumItems(), Soldier::GetNumItems(),
+		Civilian::GetNumItems(), _rts_house_damage.size(), trenches, _rts_trenches.size() - trenches, _rts_wrecks.size(), TimerGameTick::counter, RtsSyncChecksum());
 	return true;
 }
 
@@ -362,6 +420,8 @@ void RtsRegisterConsoleCommands()
 	IConsole::CmdRegister("rts_attack", ConRtsAttack);
 	IConsole::CmdRegister("rts_move", ConRtsMove);
 	IConsole::CmdRegister("rts_dig", ConRtsDig);
+	IConsole::CmdRegister("rts_board", ConRtsBoard);
+	IConsole::CmdRegister("rts_unload", ConRtsUnload);
 	IConsole::CmdRegister("rts_clear", ConRtsClear);
 	IConsole::CmdRegister("rts_info", ConRtsInfo);
 	IConsole::CmdRegister("rts_fire", ConRtsFire);

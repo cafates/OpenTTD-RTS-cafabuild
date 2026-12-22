@@ -6347,3 +6347,10 @@ STR_ERROR_RTS_CAN_T_DIG_HERE                                    :копать м
 STR_ERROR_RTS_ALREADY_TRENCH                                    :здесь уже есть окоп
 STR_ERROR_RTS_CAN_T_SHOOT                                       :Не удалось открыть огонь...
 STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :здесь нет ни мирного жителя, ни дома
+STR_ERROR_RTS_ARMOUR_TOO_THICK                                  :оружие этого отряда не пробьёт броню
+STR_ERROR_RTS_VEHICLES_CAN_T_DIG                                :техника не умеет копать
+STR_ERROR_RTS_CAN_T_BOARD                                       :Не удалось сесть в машину...
+STR_ERROR_RTS_NO_ROOM                                           :для этого отряда здесь нет места
+STR_ERROR_RTS_CARRIER_FULL                                      :внутри уже есть отряд, или он туда идёт
+STR_ERROR_RTS_CAN_T_UNLOAD                                      :Не удалось высадить отряд...
+STR_ERROR_RTS_CARRIER_EMPTY                                     :внутри никого нет

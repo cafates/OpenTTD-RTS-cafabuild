@@ -17,6 +17,7 @@
 
 #include "../table/sprites.h"
 #include "rts_type.h"
+#include "../direction_type.h"
 
 /** File name of the RTS sprites, in the baseset folder. */
 inline constexpr std::string_view RTS_GRF_FILENAME = "rts.grf";
@@ -49,6 +50,8 @@ static constexpr uint RTS_CIVILIAN_WALK_FRAMES = 4;
 static constexpr uint RTS_CIVILIAN_RUN_FRAME = 5;
 /** Number of bodies of civilians (man, woman). */
 static constexpr uint RTS_CIVILIAN_BODIES = 2;
+/** Number of kinds of vehicles. */
+static constexpr uint RTS_VEHICLE_TYPES = to_underlying(RtsUnitType::End) - 1;
 
 /**
  * First soldier sprite (sprite 0 of rts.grf is the sprite count).
@@ -56,7 +59,7 @@ static constexpr uint RTS_CIVILIAN_BODIES = 2;
  */
 static constexpr SpriteID SPR_RTS_SOLDIER = SPR_RTS_BASE + 1;
 /** Ring drawn under the feet of selected soldiers. */
-static constexpr SpriteID SPR_RTS_SELECTION_RING = SPR_RTS_SOLDIER + to_underlying(RtsWeapon::End) * 8 * RTS_SOLDIER_FRAMES;
+static constexpr SpriteID SPR_RTS_SELECTION_RING = SPR_RTS_SOLDIER + to_underlying(RtsWeapon::InfantryEnd) * 8 * RTS_SOLDIER_FRAMES;
 /** Flag drawn at the destination of a selected squad. */
 static constexpr SpriteID SPR_RTS_DEST_FLAG = SPR_RTS_SELECTION_RING + 1;
 /** Falling soldier. Add direction * RTS_DYING_FRAMES + frame. */
@@ -82,8 +85,27 @@ static constexpr SpriteID SPR_RTS_TRENCH_PARAPET = SPR_RTS_TRENCH_PIT + 1;
 static constexpr SpriteID SPR_RTS_CIVILIAN = SPR_RTS_TRENCH_PARAPET + 1;
 /** Falling civilians. Add ((body * 8) + direction) * RTS_DYING_FRAMES + frame. */
 static constexpr SpriteID SPR_RTS_CIVILIAN_DYING = SPR_RTS_CIVILIAN + RTS_CIVILIAN_BODIES * 8 * RTS_CIVILIAN_FRAMES;
+/** Hulls of vehicles. Add RtsVehicleSprite(type, direction). */
+static constexpr SpriteID SPR_RTS_HULL = SPR_RTS_CIVILIAN_DYING + RTS_CIVILIAN_BODIES * 8 * RTS_DYING_FRAMES;
+/** Turrets of vehicles, drawn on top of the hull. Add RtsVehicleSprite(type, direction). */
+static constexpr SpriteID SPR_RTS_TURRET = SPR_RTS_HULL + RTS_VEHICLE_TYPES * 8;
+/** Burnt out vehicles. Add RtsVehicleSprite(type, direction). */
+static constexpr SpriteID SPR_RTS_WRECK = SPR_RTS_TURRET + RTS_VEHICLE_TYPES * 8;
+/** Ring drawn under selected vehicles. */
+static constexpr SpriteID SPR_RTS_VEHICLE_RING = SPR_RTS_WRECK + RTS_VEHICLE_TYPES * 8;
 /** One after the last sprite of rts.grf. */
-static constexpr SpriteID SPR_RTS_END = SPR_RTS_CIVILIAN_DYING + RTS_CIVILIAN_BODIES * 8 * RTS_DYING_FRAMES;
+static constexpr SpriteID SPR_RTS_END = SPR_RTS_VEHICLE_RING + 1;
+
+/**
+ * Number of a vehicle sprite within its group.
+ * @param type The kind of vehicle.
+ * @param dir The direction.
+ * @return Offset to the first sprite of the group.
+ */
+inline uint RtsVehicleSprite(RtsUnitType type, Direction dir)
+{
+	return (to_underlying(type) - 1) * 8 + to_underlying(dir);
+}
 
 static_assert(SPR_RTS_END <= SPR_RTS_BASE + RTS_SPRITE_COUNT);
 

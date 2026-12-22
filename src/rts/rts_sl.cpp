@@ -28,6 +28,7 @@
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 
 #include "../safeguards.h"
 
@@ -40,7 +41,7 @@
  *  - 4: cover: posts of soldiers, digging squads (new fields), trenches (RTST chunk).
  *  - 5: M3, civilians (RTSC chunk) and orders to shoot at civilians and houses (Squad::fire_civ, Squad::fire_tile).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 5;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 6;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -72,6 +73,10 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("dig_facing", SLE_OBJECT_ADDRESS(Squad, dig_facing)),
 	SaveLoad::Variable<VarFileType::U16>("fire_civ", SLE_OBJECT_ADDRESS(Squad, fire_civ)),
 	SaveLoad::Variable<VarFileType::U32>("fire_tile", SLE_OBJECT_ADDRESS(Squad, fire_tile)),
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(Squad, type)),
+	SaveLoad::Variable<VarFileType::U16>("carrier", SLE_OBJECT_ADDRESS(Squad, carrier)),
+	SaveLoad::Variable<VarFileType::U16>("board", SLE_OBJECT_ADDRESS(Squad, board)),
+	SaveLoad::Variable<VarFileType::U8>("board_wait", SLE_OBJECT_ADDRESS(Squad, board_wait)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -81,13 +86,35 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("direction", SLE_OBJECT_ADDRESS(Soldier, direction)),
 	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(Soldier, x)),
 	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(Soldier, y)),
-	SaveLoad::Variable<VarFileType::U8>("hp", SLE_OBJECT_ADDRESS(Soldier, hp)),
+	SaveLoad::Variable<VarFileType::U16>("health", SLE_OBJECT_ADDRESS(Soldier, hp)),
 	SaveLoad::Variable<VarFileType::U8>("burst_left", SLE_OBJECT_ADDRESS(Soldier, burst_left)),
 	SaveLoad::Variable<VarFileType::U16>("cooldown", SLE_OBJECT_ADDRESS(Soldier, cooldown)),
 	SaveLoad::Variable<VarFileType::U32>("target", SLE_OBJECT_ADDRESS(Soldier, target)),
 	SaveLoad::Variable<VarFileType::Bool>("has_post", SLE_OBJECT_ADDRESS(Soldier, has_post)),
 	SaveLoad::Variable<VarFileType::I32>("post_x", SLE_OBJECT_ADDRESS(Soldier, post_x)),
 	SaveLoad::Variable<VarFileType::I32>("post_y", SLE_OBJECT_ADDRESS(Soldier, post_y)),
+	SaveLoad::Variable<VarFileType::U8>("turret", SLE_OBJECT_ADDRESS(Soldier, turret)),
+	SaveLoad::Variable<VarFileType::U8>("turn_wait", SLE_OBJECT_ADDRESS(Soldier, turn_wait)),
+	SaveLoad::Variable<VarFileType::U8>("turret_wait", SLE_OBJECT_ADDRESS(Soldier, turret_wait)),
+	SaveLoad::Variable<VarFileType::U8>("second_burst", SLE_OBJECT_ADDRESS(Soldier, second_burst)),
+	SaveLoad::Variable<VarFileType::U16>("second_cooldown", SLE_OBJECT_ADDRESS(Soldier, second_cooldown)),
+};
+
+/** Hit points of the soldier being loaded, from RTS data before version 6, which had 8 bit hit points. */
+static uint8_t _soldier_old_hp;
+
+/** Description of the fields of a soldier that only exist in older savegames. */
+static const SaveLoad _soldier_old_desc[] = {
+	SaveLoad::Variable<VarFileType::U8>("hp", SLE_GLOBAL_ADDRESS(_soldier_old_hp)),
+};
+
+/** Description of a wreck within the savegame. */
+static const SaveLoad _wreck_desc[] = {
+	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(RtsWreck, x)),
+	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(RtsWreck, y)),
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsWreck, type)),
+	SaveLoad::Variable<VarFileType::U8>("direction", SLE_OBJECT_ADDRESS(RtsWreck, direction)),
+	SaveLoad::Variable<VarFileType::U16>("life", SLE_OBJECT_ADDRESS(RtsWreck, life)),
 };
 
 /** Description of a civilian within the savegame. */
@@ -183,11 +210,16 @@ struct RTSSChunkHandler : ChunkHandler {
 
 	void Load() const override
 	{
-		const std::vector<SaveLoad> slt = SlTableHeader(_soldier_desc);
+		/* Also accept the fields of older savegames. */
+		std::vector<SaveLoad> known(std::begin(_soldier_desc), std::end(_soldier_desc));
+		known.insert(known.end(), std::begin(_soldier_old_desc), std::end(_soldier_old_desc));
+		const std::vector<SaveLoad> slt = SlTableHeader(known);
 		int index;
 		while ((index = SlIterateArray()) != -1) {
 			Soldier *s = Soldier::CreateAtIndex(SoldierID(index));
+			_soldier_old_hp = 0;
 			SlObject(s, slt);
+			if (_soldier_old_hp != 0) s->hp = _soldier_old_hp;
 		}
 	}
 };
@@ -268,12 +300,39 @@ struct RTSTChunkHandler : ChunkHandler {
 	}
 };
 
+/** Wrecks of vehicles. */
+struct RTSWChunkHandler : ChunkHandler {
+	RTSWChunkHandler() : ChunkHandler("RTSW", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_wreck_desc);
+		int index = 0;
+		for (RtsWreck &w : _rts_wrecks) {
+			SlSetArrayIndex(index++);
+			SlObject(&w, _wreck_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_wreck_desc);
+		while (SlIterateArray() != -1) {
+			RtsWreck w;
+			SlObject(&w, slt);
+			if (w.type == RtsUnitType::Infantry || w.type >= RtsUnitType::End || !IsValidDirection(w.direction)) continue;
+			_rts_wrecks.push_back(w);
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
 static const RTSHChunkHandler RTSH;
 static const RTSTChunkHandler RTST;
 static const RTSCChunkHandler RTSC;
+static const RTSWChunkHandler RTSW;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
@@ -281,6 +340,7 @@ static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSH,
 	RTST,
 	RTSC,
+	RTSW,
 };
 
 /**
@@ -294,6 +354,7 @@ struct RtsStateCleaner : PoolBase {
 	{
 		_rts_house_damage.clear();
 		_rts_trenches.clear();
+		_rts_wrecks.clear();
 		RtsClearEffects();
 	}
 };
