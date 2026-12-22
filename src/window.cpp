@@ -43,6 +43,7 @@
 
 #include "widgets/osk_widget.h"
 #include "rts/rts_gui.h"
+#include "rts/rts_icons.h"
 
 #include "table/strings.h"
 
@@ -3191,6 +3192,7 @@ void UpdateWindows()
 	 * But still empty the invalidation queues above. */
 	if (_network_dedicated) return;
 
+	RtsUpdateIcons(); // OpenTTD RTS: the icons follow their squads.
 	DrawDirtyBlocks();
 
 	for (Window *w : Window::Iterate()) {

@@ -44,6 +44,7 @@ Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     601         flag in the centre of a town
     602 .. 613  buildings: 4 kinds (barracks, workshop, depot, pillbox)
                 x 3 stages (foundation, walls, finished), anchored at the northern corner
+    614 .. 621  icons above the units: 5 weapons of infantry, 3 kinds of vehicles; drawn in the size of the interface
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.
@@ -58,6 +59,7 @@ import sys
 from PIL import Image
 
 from buildings import draw_buildings, draw_town_flag
+from icons import draw_icons
 from vehicles import draw_vehicles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -782,15 +784,19 @@ def main():
     sprites.append(draw_town_flag(nearest))
     sprites += draw_buildings(nearest)
     assert len(sprites) == 613, len(sprites)
+    sprites += draw_icons(nearest)
+    assert len(sprites) == 621, len(sprites)
 
-    # Lay the sprites out in a sheet, one row per direction. The buildings need larger cells, below the others.
+    # Lay the sprites out in a sheet, one row per direction. The buildings need larger cells, below the others,
+    # and the icons are below the buildings.
     cell_w, cell_h, pad = 50, 34, 1
     per_row = 7
     large = 4 * 3
-    small = len(sprites) - large
+    icons = 5 + 3
+    small = len(sprites) - large - icons
     rows = (small + per_row - 1) // per_row
     large_w, large_h, large_per_row = 130, 92, 3
-    sheet = Image.new('P', (large_per_row * large_w, rows * cell_h + large // large_per_row * large_h), 0)
+    sheet = Image.new('P', (large_per_row * large_w, rows * cell_h + large // large_per_row * large_h + (icons + per_row - 1) // per_row * cell_h), 0)
     flat = []
     for c in PAL:
         flat.extend(c)
@@ -808,6 +814,10 @@ def main():
         if i < small:
             cx = (i % per_row) * cell_w + pad
             cy = (i // per_row) * cell_h + pad
+            assert w < cell_w and h < cell_h, (i, w, h)
+        elif i >= small + large:
+            cx = ((i - small - large) % per_row) * cell_w + pad
+            cy = rows * cell_h + large // large_per_row * large_h + (i - small - large) // per_row * cell_h + pad
             assert w < cell_w and h < cell_h, (i, w, h)
         else:
             cx = ((i - small) % large_per_row) * large_w + pad

@@ -19,6 +19,8 @@ add_files(
     rts_effects.h
     rts_gui.cpp
     rts_gui.h
+    rts_icons.cpp
+    rts_icons.h
     rts_pathfind.cpp
     rts_pathfind.h
     rts_position.cpp
