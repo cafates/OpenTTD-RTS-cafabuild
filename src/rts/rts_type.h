@@ -88,6 +88,13 @@ enum class RtsBuildingType : uint8_t {
 	End, ///< End marker.
 };
 
+/** What the cargo in the stock of a building is good for. */
+enum class RtsStock : uint8_t {
+	Price = 0, ///< Makes units cheaper.
+	Speed = 1, ///< Makes training shorter.
+	End, ///< End marker.
+};
+
 /** Units that can be hired. */
 enum class RtsHire : uint8_t {
 	Rifles = 0, ///< Squad with rifles.

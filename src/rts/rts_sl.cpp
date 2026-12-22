@@ -45,8 +45,9 @@
  *  - 5: M3, civilians (RTSC chunk) and orders to shoot at civilians and houses (Squad::fire_civ, Squad::fire_tile).
  *  - 6: vehicles, carriers and wrecks (RTSW chunk); 16 bit hit points.
  *  - 7: military buildings (RTSB chunk), towns (RTSN chunk) and engineers, which changed the numbers of the weapons of vehicles.
+ *  - 8: stocks of cargo in military buildings, and the cargo used by the units in training (new fields).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 7;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 8;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -160,6 +161,42 @@ static const SaveLoad _trench_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("facing", SLE_OBJECT_ADDRESS(RtsTrench, facing)),
 };
 
+static std::vector<RtsHire> _order_hires; ///< The units of the queue that is being saved or loaded.
+static std::vector<uint16_t> _order_price; ///< The cargo of these units that made them cheaper.
+static std::vector<uint16_t> _order_speed; ///< The cargo of these units that made them faster.
+
+/**
+ * Split a queue into the lists that are written to the savegame.
+ * @param queue The queue.
+ */
+static void RtsQueueToSave(const std::vector<RtsOrder> &queue)
+{
+	_order_hires.clear();
+	_order_price.clear();
+	_order_speed.clear();
+	for (const RtsOrder &order : queue) {
+		_order_hires.push_back(order.hire);
+		_order_price.push_back(order.used[to_underlying(RtsStock::Price)]);
+		_order_speed.push_back(order.used[to_underlying(RtsStock::Speed)]);
+	}
+}
+
+/**
+ * Put a queue together from the lists of the savegame.
+ * @return The queue.
+ */
+static std::vector<RtsOrder> RtsQueueFromSave()
+{
+	std::vector<RtsOrder> queue;
+	for (size_t i = 0; i < _order_hires.size(); i++) {
+		RtsOrder order{ _order_hires[i] };
+		if (i < _order_price.size()) order.used[to_underlying(RtsStock::Price)] = _order_price[i];
+		if (i < _order_speed.size()) order.used[to_underlying(RtsStock::Speed)] = _order_speed[i];
+		queue.push_back(order);
+	}
+	return queue;
+}
+
 /** Description of a military building within the savegame. Its owner is stored on the map. */
 static const SaveLoad _building_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsBuilding, type)),
@@ -168,7 +205,11 @@ static const SaveLoad _building_desc[] = {
 	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(RtsBuilding, work)),
 	SaveLoad::Variable<VarFileType::U16>("hp", SLE_OBJECT_ADDRESS(RtsBuilding, hp)),
 	SaveLoad::Variable<VarFileType::U8>("repair", SLE_OBJECT_ADDRESS(RtsBuilding, repair)),
-	SaveLoad::Vector<VarFileType::U8>("queue", SLE_OBJECT_ADDRESS(RtsBuilding, queue)),
+	SaveLoad::Vector<VarFileType::U8>("queue", SLE_GLOBAL_ADDRESS(_order_hires)),
+	SaveLoad::Vector<VarFileType::U16>("queue_price", SLE_GLOBAL_ADDRESS(_order_price)),
+	SaveLoad::Vector<VarFileType::U16>("queue_speed", SLE_GLOBAL_ADDRESS(_order_speed)),
+	SaveLoad::Variable<VarFileType::U16>("stock_price", SLE_OBJECT_ADDRESS(RtsBuilding, stock[0])),
+	SaveLoad::Variable<VarFileType::U16>("stock_speed", SLE_OBJECT_ADDRESS(RtsBuilding, stock[1])),
 	SaveLoad::Variable<VarFileType::U16>("progress", SLE_OBJECT_ADDRESS(RtsBuilding, progress)),
 	SaveLoad::Variable<VarFileType::U32>("rally", SLE_OBJECT_ADDRESS(RtsBuilding, rally)),
 };
@@ -180,7 +221,7 @@ static const SaveLoad _town_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("captor", SLE_OBJECT_ADDRESS(RtsTown, captor)),
 	SaveLoad::Variable<VarFileType::U16>("capture", SLE_OBJECT_ADDRESS(RtsTown, progress_capture)),
 	SaveLoad::Variable<VarFileType::U8>("militia_wait", SLE_OBJECT_ADDRESS(RtsTown, militia_wait)),
-	SaveLoad::Vector<VarFileType::U8>("queue", SLE_OBJECT_ADDRESS(RtsTown, queue)),
+	SaveLoad::Vector<VarFileType::U8>("queue", SLE_GLOBAL_ADDRESS(_order_hires)),
 	SaveLoad::Variable<VarFileType::U16>("progress", SLE_OBJECT_ADDRESS(RtsTown, progress)),
 	SaveLoad::Variable<VarFileType::U32>("rally", SLE_OBJECT_ADDRESS(RtsTown, rally)),
 };
@@ -370,6 +411,7 @@ struct RTSBChunkHandler : ChunkHandler {
 		SlTableHeader(_building_desc);
 		for (RtsBuilding *b : RtsBuilding::Iterate()) {
 			SlSetArrayIndex(b->index);
+			RtsQueueToSave(b->queue);
 			SlObject(b, _building_desc);
 		}
 	}
@@ -380,7 +422,9 @@ struct RTSBChunkHandler : ChunkHandler {
 		int index;
 		while ((index = SlIterateArray()) != -1) {
 			RtsBuilding *b = RtsBuilding::CreateAtIndex(RtsBuildingID(index));
+			RtsQueueToSave({});
 			SlObject(b, slt);
+			b->queue = RtsQueueFromSave();
 		}
 	}
 };
@@ -395,6 +439,7 @@ struct RTSNChunkHandler : ChunkHandler {
 		int index = 0;
 		for (auto &[town, t] : _rts_towns) {
 			SlSetArrayIndex(index++);
+			RtsQueueToSave(t.queue);
 			SlObject(&t, _town_desc);
 		}
 	}
@@ -404,7 +449,9 @@ struct RTSNChunkHandler : ChunkHandler {
 		const std::vector<SaveLoad> slt = SlTableHeader(_town_desc);
 		while (SlIterateArray() != -1) {
 			RtsTown t;
+			RtsQueueToSave({});
 			SlObject(&t, slt);
+			t.queue = RtsQueueFromSave();
 			_rts_towns[t.town] = t;
 		}
 	}

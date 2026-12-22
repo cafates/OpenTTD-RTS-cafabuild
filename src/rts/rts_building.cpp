@@ -23,6 +23,7 @@
 #include "../debug.h"
 #include "../effectvehicle_func.h"
 #include "../landscape.h"
+#include "../cargotype.h"
 #include "../landscape_cmd.h"
 #include "../map_func.h"
 #include "../news_func.h"
@@ -30,6 +31,7 @@
 #include "../object_map.h"
 #include "../settings_type.h"
 #include "../sound_func.h"
+#include "../station_base.h"
 #include "../strings_func.h"
 #include "../town.h"
 #include "../viewport_func.h"
@@ -68,17 +70,33 @@ static_assert(std::size(_rts_buildings) == to_underlying(RtsBuildingType::End));
 
 /** The units for hire, in the order of #RtsHire. */
 static const RtsHireInfo _rts_hires[] = {
-	/* name        string                  cost   ticks        type                      weapon                 soldiers */
-	{ "rifle",    STR_RTS_HIRE_RIFLES,     5000,  15 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Rifle,      RTS_DEFAULT_SQUAD_SIZE },
-	{ "smg",      STR_RTS_HIRE_SMGS,       5000,  15 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Smg,        RTS_DEFAULT_SQUAD_SIZE },
-	{ "mg",       STR_RTS_HIRE_MGS,        8000,  20 * SECOND, RtsUnitType::Infantry,    RtsWeapon::MachineGun, RTS_DEFAULT_SQUAD_SIZE },
-	{ "at",       STR_RTS_HIRE_LAUNCHERS,  10000, 25 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Launcher,   RTS_DEFAULT_SQUAD_SIZE },
-	{ "engineer", STR_RTS_HIRE_ENGINEERS,  4000,  10 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Engineer,   4 },
-	{ "tank",     STR_RTS_HIRE_TANK,       30000, 45 * SECOND, RtsUnitType::Tank,        RtsWeapon::TankGun,    1 },
-	{ "car",      STR_RTS_HIRE_CAR,        12000, 25 * SECOND, RtsUnitType::ArmouredCar, RtsWeapon::VehicleMg,  1 },
-	{ "apc",      STR_RTS_HIRE_APC,        15000, 30 * SECOND, RtsUnitType::Apc,         RtsWeapon::VehicleMg,  1 },
+	/* name        string                  cost   ticks        type                      weapon                 soldiers              cargo */
+	{ "rifle",    STR_RTS_HIRE_RIFLES,     5000,  15 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Rifle,      RTS_DEFAULT_SQUAD_SIZE,{ 20, 10 } },
+	{ "smg",      STR_RTS_HIRE_SMGS,       5000,  15 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Smg,        RTS_DEFAULT_SQUAD_SIZE,{ 20, 10 } },
+	{ "mg",       STR_RTS_HIRE_MGS,        8000,  20 * SECOND, RtsUnitType::Infantry,    RtsWeapon::MachineGun, RTS_DEFAULT_SQUAD_SIZE,{ 32, 16 } },
+	{ "at",       STR_RTS_HIRE_LAUNCHERS,  10000, 25 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Launcher,   RTS_DEFAULT_SQUAD_SIZE,{ 40, 20 } },
+	{ "engineer", STR_RTS_HIRE_ENGINEERS,  4000,  10 * SECOND, RtsUnitType::Infantry,    RtsWeapon::Engineer,   4,                     { 0, 0 } },
+	{ "tank",     STR_RTS_HIRE_TANK,       30000, 45 * SECOND, RtsUnitType::Tank,        RtsWeapon::TankGun,    1,                     { 60, 30 } },
+	{ "car",      STR_RTS_HIRE_CAR,        12000, 25 * SECOND, RtsUnitType::ArmouredCar, RtsWeapon::VehicleMg,  1,                     { 24, 12 } },
+	{ "apc",      STR_RTS_HIRE_APC,        15000, 30 * SECOND, RtsUnitType::Apc,         RtsWeapon::VehicleMg,  1,                     { 30, 15 } },
 };
 static_assert(std::size(_rts_hires) == to_underlying(RtsHire::End));
+
+/** Cargo that is of use in a military building. */
+struct RtsStockCargo {
+	RtsBuildingType building; ///< The building.
+	CargoLabel cargo; ///< The cargo.
+	RtsStock stock; ///< What it is good for.
+};
+
+/** All cargo that is of use in military buildings. The texts of the building window name them too. */
+static const RtsStockCargo _rts_stock_cargoes[] = {
+	{ RtsBuildingType::Barracks, CT_PASSENGERS, RtsStock::Price },
+	{ RtsBuildingType::Barracks, CT_GOODS, RtsStock::Speed },
+	{ RtsBuildingType::Workshop, CT_STEEL, RtsStock::Price },
+	{ RtsBuildingType::Workshop, CT_OIL, RtsStock::Speed },
+	{ RtsBuildingType::Workshop, CT_GOODS, RtsStock::Speed },
+};
 
 /** Hit points of a building whose construction just started, in percent. */
 static constexpr uint RTS_SITE_HP_PERCENT = 10;
@@ -253,6 +271,56 @@ static TileIndex RtsFindExitTile(const TileArea &area)
 	return fallback;
 }
 
+/** @return The price that was paid: up to half off for the cargo that was used. */
+Money RtsOrder::GetCost() const
+{
+	const RtsHireInfo &hi = RtsGetHireInfo(this->hire);
+	const uint need = hi.cargo[to_underlying(RtsStock::Price)];
+	return need == 0 ? hi.cost : hi.cost - hi.cost * this->used[to_underlying(RtsStock::Price)] / (need * 2);
+}
+
+/** @return The ticks to train the unit: up to twice as fast for the cargo that was used. */
+uint RtsOrder::GetTicks() const
+{
+	const RtsHireInfo &hi = RtsGetHireInfo(this->hire);
+	const uint need = hi.cargo[to_underlying(RtsStock::Speed)];
+	return need == 0 ? hi.ticks : hi.ticks * need / (need + this->used[to_underlying(RtsStock::Speed)]);
+}
+
+/**
+ * Get the order for a unit with as much help of the stock as there is now.
+ * @param hire The unit.
+ * @return The order.
+ */
+RtsOrder RtsProduction::MakeOrder(RtsHire hire) const
+{
+	RtsOrder order{ hire };
+	for (size_t i = 0; i < order.used.size(); i++) order.used[i] = std::min(this->stock[i], RtsGetHireInfo(hire).cargo[i]);
+	return order;
+}
+
+/**
+ * Put an order at the end of the queue, and take its cargo from the stock.
+ * @param order The order from #MakeOrder.
+ */
+void RtsProduction::AddOrder(const RtsOrder &order)
+{
+	for (size_t i = 0; i < order.used.size(); i++) this->stock[i] -= order.used[i];
+	this->queue.push_back(order);
+}
+
+/**
+ * Remove an order from the queue. Its cargo goes back to the stock, as far as there is room.
+ * @param position Position in the queue.
+ */
+void RtsProduction::CancelOrder(size_t position)
+{
+	const RtsOrder &order = this->queue[position];
+	for (size_t i = 0; i < order.used.size(); i++) this->stock[i] = std::min<uint>(this->stock[i] + order.used[i], RTS_STOCK_MAX[i]);
+	this->queue.erase(this->queue.begin() + position);
+	if (position == 0) this->progress = 0;
+}
+
 /**
  * Train the first unit of the queue for one tick. When it is ready it appears next to the building and walks to the rally point.
  * @param owner The company that hires.
@@ -263,9 +331,11 @@ bool RtsProduction::Tick(Owner owner, const TileArea &area)
 {
 	if (this->queue.empty()) return false;
 
-	const RtsHireInfo &hi = RtsGetHireInfo(this->queue.front());
-	if (this->progress < hi.ticks) this->progress++;
-	if (this->progress < hi.ticks) return false;
+	const RtsOrder &order = this->queue.front();
+	const RtsHireInfo &hi = RtsGetHireInfo(order.hire);
+	const uint ticks = order.GetTicks();
+	if (this->progress < ticks) this->progress++;
+	if (this->progress < ticks) return false;
 
 	if (!Squad::CanAllocateItem() || !Soldier::CanAllocateItem(hi.soldiers)) return false;
 	/* Not on every tick while the exit is blocked. */
@@ -283,16 +353,15 @@ bool RtsProduction::Tick(Owner owner, const TileArea &area)
 }
 
 /**
- * Give the money for all waiting units back, and forget them.
+ * Give the money for all waiting units back, and forget them. Their cargo goes back to the stock.
  * @param owner The company that paid.
  */
 void RtsProduction::Refund(Owner owner)
 {
 	Money sum = 0;
-	for (RtsHire hire : this->queue) sum += RtsGetHireInfo(hire).cost;
+	for (const RtsOrder &order : this->queue) sum += order.GetCost();
 	if (sum != 0) SubtractMoneyFromCompany(owner, CommandCost(ExpensesType::NewVehicles, -sum));
-	this->queue.clear();
-	this->progress = 0;
+	while (!this->queue.empty()) this->CancelOrder(this->queue.size() - 1);
 	this->rally = INVALID_TILE;
 }
 
@@ -304,7 +373,11 @@ void RtsProduction::Refund(Owner owner)
 uint32_t RtsProduction::Checksum(uint32_t hash) const
 {
 	hash = RtsMixChecksum(hash, static_cast<uint32_t>(this->queue.size()));
-	for (RtsHire hire : this->queue) hash = RtsMixChecksum(hash, to_underlying(hire));
+	for (const RtsOrder &order : this->queue) {
+		hash = RtsMixChecksum(hash, to_underlying(order.hire));
+		for (uint16_t amount : order.used) hash = RtsMixChecksum(hash, amount);
+	}
+	for (uint16_t amount : this->stock) hash = RtsMixChecksum(hash, amount);
 	hash = RtsMixChecksum(hash, this->progress);
 	return RtsMixChecksum(hash, this->rally.base());
 }
@@ -585,6 +658,81 @@ void RtsCaptureBuildings(TownID town, Owner old_owner, Owner new_owner)
 }
 
 /* ---------------------------------------------------------------------------------------------- */
+/* Delivered cargo                                                                                  */
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Does cargo help this kind of building?
+ * @param type The kind.
+ * @return \c true if it has a stock.
+ */
+bool RtsUsesStock(RtsBuildingType type)
+{
+	return std::ranges::any_of(_rts_stock_cargoes, [type](const RtsStockCargo &sc) { return sc.building == type; });
+}
+
+/**
+ * What is a cargo good for in a building?
+ * @param b The building.
+ * @param cargo The cargo.
+ * @return The stock it goes to, or std::nullopt if the building has no use for it.
+ */
+static std::optional<RtsStock> RtsGetCargoStock(const RtsBuilding *b, CargoType cargo)
+{
+	if (!b->IsFinished()) return std::nullopt;
+	for (const RtsStockCargo &sc : _rts_stock_cargoes) {
+		if (sc.building == b->type && GetCargoTypeByLabel(sc.cargo) == cargo) return sc.stock;
+	}
+	return std::nullopt;
+}
+
+/**
+ * Add the cargo that a military building accepts on one of its tiles. Buildings only take cargo of their owner.
+ * @param tile Any tile of the map.
+ * @param owner The owner of the station.
+ * @param[in,out] acceptance The accepted cargo, in eighths.
+ */
+void RtsAddAcceptedCargo(TileIndex tile, Owner owner, CargoArray &acceptance)
+{
+	if (!IsTileType(tile, TileType::Object) || !IsObjectType(tile, OBJECT_RTS_BUILDING) || !IsTileOwner(tile, owner)) return;
+	const RtsBuilding *b = RtsGetBuildingAt(tile);
+	if (b == nullptr || !b->IsFinished()) return;
+	for (const RtsStockCargo &sc : _rts_stock_cargoes) {
+		const CargoType cargo = GetCargoTypeByLabel(sc.cargo);
+		if (sc.building == b->type && IsValidCargoType(cargo)) acceptance[cargo] += 8;
+	}
+}
+
+/**
+ * Bring cargo to the military buildings around a station, until their stocks are full.
+ * @param st The station.
+ * @param owner The company that delivers.
+ * @param cargo The cargo.
+ * @param amount The amount.
+ * @param[out] found Is there a building that uses this cargo, even if it is full?
+ * @return The amount that went into the stocks.
+ */
+uint RtsDeliverCargo(const Station *st, Owner owner, CargoType cargo, uint amount, bool &found)
+{
+	found = false;
+	uint stored = 0;
+	for (RtsBuilding *b : RtsBuilding::Iterate()) {
+		const std::optional<RtsStock> stock = RtsGetCargoStock(b, cargo);
+		if (!stock.has_value() || b->GetOwner() != owner) continue;
+		bool near_station = false;
+		for (TileIndex tile : b->GetArea()) near_station |= st->TileIsInCatchment(tile);
+		if (!near_station) continue;
+
+		found = true;
+		uint16_t &current = b->stock[to_underlying(*stock)];
+		const uint put = std::min<uint>(amount - stored, RTS_STOCK_MAX[to_underlying(*stock)] - current);
+		current += put;
+		stored += put;
+	}
+	return stored;
+}
+
+/* ---------------------------------------------------------------------------------------------- */
 /* Work of the buildings                                                                            */
 /* ---------------------------------------------------------------------------------------------- */
 
@@ -691,7 +839,7 @@ void RtsBuildingAfterLoad()
 			delete b;
 			continue;
 		}
-		std::erase_if(b->queue, [](RtsHire hire) { return hire >= RtsHire::End; });
+		std::erase_if(b->queue, [](const RtsOrder &order) { return order.hire >= RtsHire::End; });
 	}
 }
 

@@ -42,6 +42,8 @@
 static constexpr uint RTS_HIRE_BUTTONS = 4;
 /** Lines of text in the information panel. */
 static constexpr uint RTS_INFO_LINES = 4;
+/** Lines of text in the information panel of a building with a stock. */
+static constexpr uint RTS_INFO_LINES_STOCK = 6;
 /** Ticks between two updates of the numbers in the windows. */
 static constexpr uint RTS_WINDOW_REFRESH_TICKS = 8;
 
@@ -79,6 +81,13 @@ struct RtsPlaceWindow : Window {
 	RtsBuildingID GetBuildingID() const { return this->IsTown() ? RtsBuildingID::Invalid() : static_cast<RtsBuildingID>(this->window_number); }
 	/** @return The building, or \c nullptr for a town. */
 	const RtsBuilding *GetBuilding() const { return RtsBuilding::GetIfValid(this->GetBuildingID()); }
+
+	/** @return Is this a building that uses cargo? */
+	bool HasStock() const
+	{
+		const RtsBuilding *b = this->GetBuilding();
+		return b != nullptr && RtsUsesStock(b->type);
+	}
 
 	/** @return The owner of the place. */
 	Owner GetOwner() const
@@ -146,8 +155,9 @@ struct RtsPlaceWindow : Window {
 			const auto options = this->GetOptions();
 			const uint i = widget - WID_RP_HIRE;
 			if (i >= options.size()) return {};
-			const RtsHireInfo &hi = RtsGetHireInfo(options[i]);
-			return GetString(STR_RTS_HIRE_BUTTON, hi.string, hi.cost, RoundDivSU(hi.ticks, 37));
+			const RtsProduction *p = this->GetProduction();
+			const RtsOrder order = p == nullptr ? RtsOrder{ options[i] } : p->MakeOrder(options[i]);
+			return GetString(STR_RTS_HIRE_BUTTON, RtsGetHireInfo(order.hire).string, order.GetCost(), RoundDivSU(order.GetTicks(), 37));
 		}
 		return this->Window::GetWidgetString(widget, stringid);
 	}
@@ -156,7 +166,7 @@ struct RtsPlaceWindow : Window {
 	{
 		switch (widget) {
 			case WID_RP_INFO:
-				size.height = RTS_INFO_LINES * GetCharacterHeight(FontSize::Normal) + padding.height + WidgetDimensions::scaled.framerect.Vertical();
+				size.height = (this->HasStock() ? RTS_INFO_LINES_STOCK : RTS_INFO_LINES) * GetCharacterHeight(FontSize::Normal) + padding.height + WidgetDimensions::scaled.framerect.Vertical();
 				for (StringID str : _rts_building_infos) size.width = std::max(size.width, GetStringBoundingBox(str).width + WidgetDimensions::scaled.framerect.Horizontal() + padding.width);
 				break;
 
@@ -231,6 +241,13 @@ struct RtsPlaceWindow : Window {
 		const Squad *garrison = b->type == RtsBuildingType::Pillbox && this->IsOwn() ? RtsGetGarrison(b) : nullptr;
 		if (garrison != nullptr) DrawString(tr, GetString(STR_RTS_PLACE_GARRISON, garrison->soldiers.size()));
 		if (Town::IsValidID(b->town)) DrawString(tr, GetString(STR_RTS_PLACE_TOWN, b->town));
+		if (!RtsUsesStock(b->type)) return;
+		const bool barracks = b->type == RtsBuildingType::Barracks;
+		const StringID strings[] = { barracks ? STR_RTS_PLACE_STOCK_PASSENGERS : STR_RTS_PLACE_STOCK_STEEL, barracks ? STR_RTS_PLACE_STOCK_GOODS : STR_RTS_PLACE_STOCK_OIL };
+		for (size_t i = 0; i < std::size(strings); i++) {
+			tr.top += line;
+			DrawString(tr, GetString(strings[i], b->stock[i], RTS_STOCK_MAX[i]));
+		}
 	}
 
 	/**
@@ -247,11 +264,12 @@ struct RtsPlaceWindow : Window {
 		}
 		const int line = GetCharacterHeight(FontSize::Normal);
 		for (size_t i = 0; i < p->queue.size(); i++) {
-			const RtsHireInfo &hi = RtsGetHireInfo(p->queue[i]);
+			const RtsHireInfo &hi = RtsGetHireInfo(p->queue[i].hire);
+			const uint ticks = p->queue[i].GetTicks();
 			if (i == 0) {
-				const int width = tr.Width() * p->progress / hi.ticks;
+				const int width = tr.Width() * p->progress / ticks;
 				if (width > 0) GfxFillRect(tr.left, tr.top, tr.left + width - 1, tr.top + line - 1, GetColourGradient(Colours::Green, Shade::Lighter));
-				DrawString(tr, GetString(STR_RTS_PLACE_QUEUE_FIRST, hi.string, p->progress * 100 / hi.ticks));
+				DrawString(tr, GetString(STR_RTS_PLACE_QUEUE_FIRST, hi.string, p->progress * 100 / ticks));
 			} else {
 				DrawString(tr, GetString(STR_RTS_PLACE_QUEUE_LINE, hi.string));
 			}
@@ -278,7 +296,7 @@ struct RtsPlaceWindow : Window {
 		const RtsProduction *p = this->GetProduction();
 		for (uint i = 0; i < options.size() && i < RTS_HIRE_BUTTONS; i++) {
 			const bool full = p == nullptr || p->queue.size() >= RtsProduction::MAX_QUEUE;
-			this->SetWidgetDisabledState(WID_RP_HIRE + i, full || GetAvailableMoney(_local_company) < RtsGetHireInfo(options[i]).cost);
+			this->SetWidgetDisabledState(WID_RP_HIRE + i, full || GetAvailableMoney(_local_company) < p->MakeOrder(options[i]).GetCost());
 		}
 		this->DrawWidgets();
 	}
@@ -385,7 +403,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_rts_place_widgets = 
 		NWidget(WWT_PUSHIMGBTN, Colours::Brown, WID_RP_LOCATION), SetAspect(WidgetDimensions::ASPECT_LOCATION), SetSpriteTip(SPR_GOTO_LOCATION, STR_RTS_PLACE_LOCATION_TOOLTIP),
 		NWidget(WWT_STICKYBOX, Colours::Brown),
 	EndContainer(),
-	NWidget(WWT_PANEL, Colours::Brown, WID_RP_INFO), SetMinimalSize(200, 40), SetFill(1, 0), EndContainer(),
+	NWidget(WWT_PANEL, Colours::Brown, WID_RP_INFO), SetMinimalSize(200, 40), SetFill(1, 0), SetToolTip(STR_RTS_PLACE_INFO_TOOLTIP), EndContainer(),
 	RTS_HIRE_BUTTON(0),
 	RTS_HIRE_BUTTON(1),
 	RTS_HIRE_BUTTON(2),

@@ -52,6 +52,8 @@
 #include "core/random_func.hpp"
 #include "core/container_func.hpp"
 #include "company_base.h"
+#include "rts/rts_building.h"
+
 #include "table/airporttile_ids.h"
 #include "newgrf_airporttiles.h"
 #include "order_backup.h"
@@ -617,6 +619,7 @@ static std::pair<CargoArray, CargoTypes> GetAcceptanceAroundStation(const Statio
 
 	for (TileIndex tile : st->catchment_tiles) {
 		AddAcceptedCargo(tile, acceptance, always_accepted);
+		RtsAddAcceptedCargo(tile, st->owner, acceptance);
 	}
 
 	return {acceptance, always_accepted};

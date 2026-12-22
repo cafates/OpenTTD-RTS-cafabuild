@@ -60,6 +60,7 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 
+#include "rts/rts_building.h"
 #include "rts/rts_unit.h"
 
 #include "table/strings.h"
@@ -1096,19 +1097,27 @@ static Money DeliverGoods(int num_pieces, CargoType cargo_type, StationID dest, 
 
 	Station *st = Station::Get(dest);
 
+	/* The military buildings of the company fill their stocks first. */
+	bool is_military = false;
+	uint accepted_military = RtsDeliverCargo(st, company->index, cargo_type, num_pieces, is_military);
+	num_pieces -= accepted_military;
+
 	/* Give the goods to the industry. */
 	uint accepted_ind = DeliverGoodsToIndustry(st, cargo_type, num_pieces, src.type == SourceType::Industry ? src.ToIndustryID() : IndustryID::Invalid(), company->index);
 
 	/* If this cargo type is always accepted, accept all */
 	uint accepted_total = st->always_accepted.Test(cargo_type) ? num_pieces : accepted_ind;
 
+	/* A full stock still takes what nobody else wants. */
+	if (is_military) accepted_military += num_pieces - accepted_total;
+
 	/* Update station statistics */
-	if (accepted_total > 0) {
+	if (accepted_total + accepted_military > 0) {
 		st->goods[cargo_type].status.Set({GoodsEntry::State::EverAccepted, GoodsEntry::State::CurrentMonth, GoodsEntry::State::AcceptedBigtick});
 	}
 
 	/* Update company statistics */
-	company->cur_economy.delivered_cargo[cargo_type] += accepted_total;
+	company->cur_economy.delivered_cargo[cargo_type] += accepted_total + accepted_military;
 
 	/* Increase town's counter for town effects */
 	const CargoSpec *cs = CargoSpec::Get(cargo_type);
@@ -1120,6 +1129,7 @@ static Money DeliverGoods(int num_pieces, CargoType cargo_type, StationID dest, 
 
 	/* Determine profit */
 	Money profit = GetTransportedGoodsIncome(accepted_total, distance, periods_in_transit, cargo_type);
+	if (accepted_military > 0) profit += GetTransportedGoodsIncome(accepted_military, distance, periods_in_transit, cargo_type) / RTS_DELIVERY_PAY_DIVISOR;
 
 	/* Update the cargo monitor. */
 	AddCargoDelivery(cargo_type, company->index, accepted_total - accepted_ind, src, st);
