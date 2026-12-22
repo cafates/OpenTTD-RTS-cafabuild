@@ -349,6 +349,8 @@ static void RtsIncomeTick()
 /** Once a day: new and removed towns, and the militia. */
 static void RtsTownDailyLoop()
 {
+	if (_rts_towns.empty()) _rts_told_to_claim = false; // A new game.
+
 	std::erase_if(_rts_towns, [](const auto &it) {
 		if (Town::IsValidID(it.first)) return false;
 		RtsRemoveMilitia(it.first);
