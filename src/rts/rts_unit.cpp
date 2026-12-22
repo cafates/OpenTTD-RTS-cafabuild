@@ -38,6 +38,7 @@
 #include "rts_effects.h"
 #include "rts_pathfind.h"
 #include "rts_ride.h"
+#include "rts_sound.h"
 #include "rts_gui.h"
 #include "rts_town.h"
 #include "rts_vehicle.h"
@@ -1016,6 +1017,7 @@ void RtsGameTick()
 		RtsRideDailyLoop();
 	}
 	RtsEffectsTick();
+	RtsSoundTick();
 }
 
 /**
@@ -1177,6 +1179,7 @@ void RtsAfterLoad()
 	}
 	RtsCivilianAfterLoad();
 	RtsClearEffects();
+	RtsClearSounds();
 
 	for (Soldier *s : Soldier::Iterate()) {
 		s->coord = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};

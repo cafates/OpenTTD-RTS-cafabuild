@@ -42,7 +42,6 @@
 #include "../newgrf_house.h"
 #include "../news_func.h"
 #include "../settings_type.h"
-#include "../sound_func.h"
 #include "../strings_func.h"
 #include "../tile_map.h"
 #include "../town.h"
@@ -60,6 +59,7 @@
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_ride.h"
+#include "rts_sound.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -69,14 +69,14 @@
 
 /** The weapons, in the order of #RtsWeapon. See rts/README or the brief for the balance. */
 static const RtsWeaponInfo _rts_weapons[] = {
-	/* name        range                    burst gap reload random dmg_min dmg_max spread moving_spread penetration splash_radius splash_damage */
-	{ "rifle",    7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     105,   250,         10,           0,            0 },
-	{ "smg",      4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210,          6,           0,            0 },
-	{ "mg",       9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650,         12,           0,            0 },
-	{ "at",       5 * RTS_TILE_UNITS,       1,    0, 190,   100,    150,    190,     130,   500,        130,         128,           70 },
-	{ "engineer", 4 * RTS_TILE_UNITS,       2,    8,  80,    40,      5,      9,     170,   300,          6,           0,            0 },
-	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100 },
-	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0 },
+	/* name        range                    burst gap reload random dmg_min dmg_max spread moving_spread penetration splash_radius splash_damage sound */
+	{ "rifle",    7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     105,   250,         10,           0,            0, RtsSound::Rifle },
+	{ "smg",      4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210,          6,           0,            0, RtsSound::Smg },
+	{ "mg",       9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650,         12,           0,            0, RtsSound::MachineGun },
+	{ "at",       5 * RTS_TILE_UNITS,       1,    0, 190,   100,    150,    190,     130,   500,        130,         128,           70, RtsSound::Rocket },
+	{ "engineer", 4 * RTS_TILE_UNITS,       2,    8,  80,    40,      5,      9,     170,   300,          6,           0,            0, RtsSound::Pistol },
+	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100, RtsSound::TankGun },
+	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0, RtsSound::MachineGun },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
@@ -221,7 +221,7 @@ static void RtsDamageHouse(TileIndex tile, uint damage, Owner shooter, bool deli
 		CreateEffectVehicleAbove(x, y, 4, EV_EXPLOSION_SMALL);
 		CreateEffectVehicleAbove(x, y, 2, EV_CRASH_SMOKE);
 	}
-	if (_settings_client.sound.disaster) SndPlayTileFx(SND_12_EXPLOSION, north);
+	RtsPlaySound(RtsSound::Collapse, TileX(north) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, TileY(north) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, shooter == _local_company);
 }
 
 /**
@@ -305,7 +305,7 @@ static void RtsDestroyVehicle(Vehicle *v)
 	AddTileNewsItem(GetEncodedString(STR_NEWS_RTS_VEHICLE_DESTROYED, victims),
 		v->owner == _local_company ? NewsType::Accident : NewsType::AccidentOther, v->tile);
 	CreateEffectVehicleRel(v, 4, 4, 8, EV_EXPLOSION_LARGE);
-	if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v);
+	RtsPlaySound(RtsSound::BigExplosion, v->x_pos * RTS_SUBPIXELS, v->y_pos * RTS_SUBPIXELS, v->owner == _local_company);
 }
 
 /**
@@ -805,43 +805,59 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 	const int32_t ey = s->y + static_cast<int32_t>(vy * hit.dist / 1024);
 	const uint16_t travel = RtsBulletTravelTicks(hit.dist);
 
+	/* Is it a fight of the player of this computer? Only for the sounds. */
+	const Soldier *target = Soldier::GetIfValid(s->target);
+	const Squad *target_squad = target == nullptr ? nullptr : Squad::GetIfValid(target->squad);
+	const bool own = sq->owner == _local_company || (target_squad != nullptr && target_squad->owner == _local_company);
+	auto hit_sound = [&](RtsSound sound) {
+		if (!wi.IsExplosive()) RtsPlaySound(sound, ex, ey, own, travel); // Else the explosion below.
+	};
+
 	switch (hit.kind) {
 		case RtsBulletHit::Kind::Soldier:
 			if (hit.soldier->IsVehicle()) {
-				RtsHitVehicleUnit(hit.soldier, damage, wi.penetration, s->x, s->y);
+				const bool pierced = RtsHitVehicleUnit(hit.soldier, damage, wi.penetration, s->x, s->y);
 				RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
+				hit_sound(RtsSound::HitMetal);
+				if (wi.IsExplosive() && !pierced) RtsPlaySound(RtsSound::HitArmour, ex, ey, own, travel);
 				break;
 			}
 			if (wi.IsExplosive()) break; // The explosion below.
 			hit.soldier->hp = static_cast<uint16_t>(hit.soldier->hp > damage ? hit.soldier->hp - damage : 0);
 			hit.soldier->MarkDirty(); // Health bar.
 			RtsAddImpact(RtsEffectType::BloodSpurt, hit.soldier->x, hit.soldier->y, travel);
+			hit_sound(RtsSound::HitBody);
 			break;
 
 		case RtsBulletHit::Kind::Civilian:
 			if (wi.IsExplosive()) break;
 			RtsAddImpact(RtsEffectType::BloodSpurt, hit.civilian->x, hit.civilian->y, travel);
+			hit_sound(RtsSound::HitBody);
 			RtsHitCivilian(hit.civilian, damage, sq->owner, hit.civilian->index == sq->fire_civ, s->x, s->y);
 			break;
 
 		case RtsBulletHit::Kind::House:
 			RtsDamageHouse(hit.tile, damage, sq->owner, RtsIsFireOrderHouse(sq, hit.tile));
 			RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
+			hit_sound(RtsSound::HitWall);
 			break;
 
 		case RtsBulletHit::Kind::Solid:
 			if (hit.tile != INVALID_TILE) RtsDamageBuilding(hit.tile, damage, wi.penetration);
 			RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
+			hit_sound(RtsSound::HitWall);
 			break;
 
 		case RtsBulletHit::Kind::Vehicle:
 			RtsDamageVehicle(hit.vehicle, damage);
 			RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
+			hit_sound(RtsSound::HitMetal);
 			break;
 
 		case RtsBulletHit::Kind::Trees:
 		case RtsBulletHit::Kind::Ground:
 			RtsAddImpact(RtsEffectType::Dust, ex, ey, travel);
+			hit_sound(RtsSound::HitGround);
 			break;
 	}
 
@@ -853,10 +869,12 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 		const int32_t by = s->y + static_cast<int32_t>(vy * blast / 1024);
 		RtsExplode(bx, by, wi.splash_radius, wi.splash_damage, sq->owner, sq->fire_civ, direct);
 		RtsAddImpact(RtsEffectType::Explosion, bx, by, travel);
+		RtsPlaySound(RtsSound::Explosion, bx, by, own, travel);
 	}
 
 	const Point muzzle = RtsMuzzle(s);
 	RtsAddTracer(muzzle.x, muzzle.y, ex, ey);
+	RtsPlaySound(wi.sound, s->x, s->y, own);
 	if (s->IsVehicle()) RtsAddImpact(RtsEffectType::Spark, muzzle.x, muzzle.y, 0);
 	RtsCiviliansHearShot(s->x, s->y, ex, ey);
 	s->aim_dir = RtsVectorToDirection(dx, dy) == Direction::Invalid ? s->direction : RtsVectorToDirection(dx, dy);
@@ -1053,7 +1071,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 static void RtsBlowUpVehicle(Squad *sq, const Soldier *v)
 {
 	RtsAddImpact(RtsEffectType::BigExplosion, v->x, v->y, 0);
-	if (_settings_client.sound.disaster) SndPlayTileFx(SND_12_EXPLOSION, v->GetTile());
+	RtsPlaySound(RtsSound::BigExplosion, v->x, v->y, sq->owner == _local_company);
 	RtsExplode(v->x, v->y, RTS_VEHICLE_BLAST_RADIUS, RTS_VEHICLE_BLAST_DAMAGE, INVALID_OWNER, CivilianID::Invalid(), v);
 	RtsCiviliansHearShot(v->x, v->y, v->x, v->y);
 	RtsAddWreck(v);
