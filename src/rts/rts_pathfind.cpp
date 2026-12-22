@@ -245,6 +245,8 @@ struct RtsNodeInfo {
 	uint32_t g; ///< Cost from the start.
 	uint32_t parent; ///< Tile we came from.
 	uint32_t search; ///< Number of the search that wrote this entry; entries of older searches do not count.
+	uint8_t cost; ///< Movement cost of the tile, 0 if units cannot walk there. Kept here because a search asks for it up to 16 times.
+	bool deck; ///< Is the tile a bridge deck, see RtsIsBridgeDeck()?
 	bool closed; ///< Has the tile been expanded?
 };
 
@@ -252,6 +254,17 @@ struct RtsNodeInfo {
 static std::vector<RtsNodeInfo> _rts_path_nodes;
 /** Number of the current search in #_rts_path_nodes. */
 static uint32_t _rts_path_search = 0;
+/** Tiles looked at by all searches so far, see RtsGetPathWork(). */
+static uint64_t _rts_path_work = 0;
+
+/**
+ * How much work the path finder has done. It depends only on the searches, so it is the same on every client.
+ * @return Number of tiles looked at since the program started. Only differences have a meaning.
+ */
+uint64_t RtsGetPathWork()
+{
+	return _rts_path_work;
+}
 
 /**
  * Lower bound of the cost to walk between two tiles (octile distance with the cheapest tile cost).
@@ -306,9 +319,16 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType typ
 	const uint percent = RtsHeuristicPercent(from, to);
 	std::priority_queue<RtsOpenNode> open;
 
+	/* Get the entry of a tile, and look at the tile when this search sees it for the first time. */
+	auto get_node = [&nodes, search, type](TileIndex tile) -> RtsNodeInfo & {
+		RtsNodeInfo &node = nodes[tile.base()];
+		if (node.search != search) node = { UINT32_MAX, tile.base(), search, ClampTo<uint8_t>(RtsTileMoveCost(tile, type)), RtsIsBridgeDeck(tile), false };
+		return node;
+	};
+
 	uint32_t best_tile = from.base();
 	uint32_t best_h = RtsHeuristic(from, to) * percent / 100;
-	nodes[from.base()] = { 0, from.base(), search, false };
+	get_node(from).g = 0;
 	open.push({ best_h, best_h, from.base() });
 	uint32_t best_g = 0;
 	uint expanded = 0;
@@ -337,7 +357,8 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType typ
 			break;
 		}
 
-		uint32_t g = info.g;
+		const uint32_t g = info.g;
+		const bool from_deck = info.deck;
 		int x = TileX(TileIndex{cur.tile});
 		int y = TileY(TileIndex{cur.tile});
 
@@ -347,23 +368,26 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType typ
 			if (nx < 0 || ny < 0 || nx >= static_cast<int>(Map::SizeX()) || ny >= static_cast<int>(Map::SizeY())) continue;
 
 			TileIndex next = TileXY(nx, ny);
-			uint cost = RtsTileMoveCost(next, type);
-			if (cost == 0 || !RtsIsStepAllowed(TileIndex{cur.tile}, next)) continue;
+			RtsNodeInfo &node = get_node(next);
+			if (node.cost == 0) continue;
+			if ((from_deck || node.deck) && !RtsIsStepAllowed(TileIndex{cur.tile}, next)) continue;
 
 			bool diagonal = (dxs[i] != 0 && dys[i] != 0);
 			if (diagonal) {
 				/* Do not cut corners of houses and other obstacles. */
-				if (!RtsIsTileWalkable(TileXY(nx, y)) || !RtsIsTileWalkable(TileXY(x, ny))) continue;
+				if (get_node(TileXY(nx, y)).cost == 0 || get_node(TileXY(x, ny)).cost == 0) continue;
 			}
 
-			uint32_t ng = g + cost * (diagonal ? 14 : 10);
-			RtsNodeInfo &node = nodes[next.base()];
-			if (node.search == search && (node.closed || node.g <= ng)) continue;
-			node = { ng, cur.tile, search, false };
+			const uint32_t ng = g + node.cost * (diagonal ? 14 : 10);
+			if (node.closed || node.g <= ng) continue;
+			node.g = ng;
+			node.parent = cur.tile;
 			uint32_t h = RtsHeuristic(next, to) * percent / 100;
 			open.push({ ng + h, h, next.base() });
 		}
 	}
+
+	_rts_path_work += expanded;
 
 	uint32_t end = found ? to.base() : best_tile;
 	for (uint32_t t = end; t != from.base(); t = nodes[t].parent) {

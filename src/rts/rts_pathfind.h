@@ -23,6 +23,7 @@ uint RtsTileMoveCost(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
 int RtsWalkSpeed(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
 int RtsInfantrySpeed(TileIndex tile);
 TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
+uint64_t RtsGetPathWork();
 std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType type = RtsUnitType::Infantry);
 void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path, RtsUnitType type = RtsUnitType::Infantry);
 
