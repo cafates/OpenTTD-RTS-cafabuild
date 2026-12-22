@@ -58,7 +58,7 @@ struct RtsMoveInfo {
 
 /** How the units move, in the order of #RtsUnitType. */
 static const RtsMoveInfo _rts_move_info[] = {
-	{ 24, RTS_COST_NORMAL - 1, RTS_COST_NORMAL,  RTS_COST_NORMAL + 2, 1 }, // Infantry: 8 units per tick on roads, 6 on grass: a tile in about one second.
+	{ 24, RTS_COST_NORMAL - 1, RTS_COST_NORMAL,  RTS_COST_NORMAL + 2, 1 }, // Infantry and civilians: 8 on roads, 6 on grass. Soldiers are slower, see RtsInfantrySpeed().
 	{ 32, 3,                   4,                6,                   1 }, // Tank: 10 on roads, 8 on grass.
 	{ 57, 3,                   7,                16,                  2 }, // Armoured car: 19 on roads, 8 on grass.
 	{ 45, 3,                   5,                10,                  1 }, // Armoured personnel carrier: 15 on roads, 9 on grass.
@@ -188,16 +188,13 @@ int RtsWalkSpeed(TileIndex tile, RtsUnitType type)
 }
 
 /**
- * Walking speed of infantry on the way to a tile: slower on long marches, so trains and buses are worth it.
- * @param tile Where the squad is.
- * @param dest Where it goes, or INVALID_TILE.
- * @return Speed in RTS units per tick.
+ * Speed of soldiers on a tile: a third slower than people without weapons, so trains and buses are worth it.
+ * @param tile The tile.
+ * @return Speed in RTS units per tick: 5 on roads, 4 on grass, 3 between trees.
  */
-int RtsMarchSpeed(TileIndex tile, TileIndex dest)
+int RtsInfantrySpeed(TileIndex tile)
 {
-	const int speed = RtsWalkSpeed(tile);
-	if (dest == INVALID_TILE || DistanceMax(tile, dest) <= RTS_MARCH_DISTANCE) return speed;
-	return std::max<int>(1, speed / RTS_MARCH_SLOWDOWN);
+	return (RtsWalkSpeed(tile) * 2 + 1) / 3;
 }
 
 /**
