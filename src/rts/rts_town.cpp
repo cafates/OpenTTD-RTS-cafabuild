@@ -310,7 +310,7 @@ static void RtsCaptureTick()
 	/* Who is where. */
 	std::map<TownID, std::map<Owner, RtsTownParty>> parties;
 	for (const Squad *sq : Squad::Iterate()) {
-		if (sq->IsAboard()) continue;
+		if (sq->IsInside()) continue;
 		const Town *town = CalcClosestTownFromTile(sq->GetTile(), RTS_CAPTURE_DISTANCE);
 		if (town == nullptr) continue;
 		RtsTownParty &party = parties[town->index][sq->owner];

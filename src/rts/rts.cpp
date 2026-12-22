@@ -168,10 +168,12 @@ static bool ConRtsEnemy(std::span<std::string_view> argv)
 static bool ConRtsMove(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
-		IConsolePrint(CC_HELP, "Send one of your squads (or an enemy test squad) to a tile. Usage: 'rts_move <squad> <tile x> <tile y>'. See 'rts_info' for squad numbers.");
+		IConsolePrint(CC_HELP, "Send one of your squads (or an enemy test squad) to a tile. Usage: 'rts_move <squad> <tile x> <tile y> [walk]'. See 'rts_info' for squad numbers.");
+		IConsolePrint(CC_HELP, "Infantry rides on your trains and road vehicles when that is clearly faster, unless you add 'walk'.");
 		return true;
 	}
-	if (argv.size() != 4) return false;
+	const bool walk_only = argv.size() == 5 && argv[4] == "walk";
+	if (argv.size() != 4 && !walk_only) return false;
 
 	auto id = ParseInteger<uint32_t>(argv[1], 0);
 	if (!id.has_value() || !Squad::IsValidID(*id)) {
@@ -181,7 +183,7 @@ static bool ConRtsMove(std::span<std::string_view> argv)
 	TileIndex tile = ParseConsoleTile(argv[2], argv[3]);
 	if (tile == INVALID_TILE) return true;
 
-	Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, SquadID(*id), tile);
+	Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, SquadID(*id), tile, walk_only);
 	return true;
 }
 
@@ -334,6 +336,13 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		if (sq->bunker != RtsBuildingID::Invalid()) fire = fmt::format(", in pillbox {}", sq->bunker);
 		if (sq->enter != RtsBuildingID::Invalid()) fire = fmt::format(", going to pillbox {}", sq->enter);
 		if (sq->work != RtsBuildingID::Invalid()) fire = fmt::format(", working at building {}", sq->work);
+		static const char * const ride_names[] = { "", "going to", "waiting at", "getting in at", "riding from" };
+		if (sq->ride_state != RtsRideState::None) {
+			fire += fmt::format(", {} station {} to station {} for {}x{}", ride_names[to_underlying(sq->ride_state)], sq->ride_from, sq->ride_to,
+				sq->GetOrderTile() == INVALID_TILE ? 0 : TileX(sq->GetOrderTile()), sq->GetOrderTile() == INVALID_TILE ? 0 : TileY(sq->GetOrderTile()));
+			if (sq->ride_state == RtsRideState::Waiting) fire += fmt::format(" ({} of {} ticks)", sq->ride_wait, sq->ride_limit);
+			if (sq->ride_vehicle != VehicleID::Invalid()) fire += fmt::format(" in vehicle {}", sq->ride_vehicle);
+		}
 		IConsolePrint(CC_DEFAULT, "Squad {}: {}, {} x {}, {} hp, at {}x{}, {}{}{}{}", sq->index, owner, sq->soldiers.size(),
 			sq->IsVehicle() ? RtsGetVehicleInfo(sq->type).name : RtsGetWeaponInfo(sq->weapon).name, hp, TileX(tile), TileY(tile), state_names[to_underlying(sq->state)],
 			sq->dest == INVALID_TILE ? std::string{} : fmt::format(" to {}x{}", TileX(sq->dest), TileY(sq->dest)),

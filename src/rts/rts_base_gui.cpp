@@ -605,7 +605,7 @@ void RtsUpdateBuildMenu(std::span<const SquadID> selection)
 	std::vector<SquadID> engineers;
 	for (SquadID id : selection) {
 		const Squad *sq = Squad::GetIfValid(id);
-		if (sq != nullptr && sq->owner == _local_company && sq->IsEngineers() && !sq->IsAboard()) engineers.push_back(id);
+		if (sq != nullptr && sq->owner == _local_company && sq->IsEngineers() && !sq->IsInside()) engineers.push_back(id);
 	}
 	if (engineers.empty() != _rts_engineers.empty()) {
 		if (engineers.empty()) {

@@ -112,8 +112,37 @@ PICTURES = [
 ]
 
 
-def draw_icon(picture, white, black, plate_top, plate, plate_bottom):
-    """One icon. Its anchor is the end of the tip."""
+# What a squad rides on, drawn on a second plate right of the icon: train, road vehicle.
+RIDE_PICTURES = [
+    # Steam engine.
+    [
+        '.XXXXXX....XX....XX..',
+        '..X..X.....XX....XX..',
+        '..X..XXXXXXXXXXXXXXX.',
+        '..X..XXXXXXXXXXXXXXXX',
+        '..XXXXXXXXXXXXXXXXXXX',
+        '..XXXXXXXXXXXXXXXXXX.',
+        '...XX...XX..XX..XX...',
+        '..XXXX.XXXXXXXXXXXX..',
+        '...XX...XX..XX..XX...',
+    ],
+    # Bus.
+    [
+        '.XXXXXXXXXXXXXXXXXX..',
+        'XXXXXXXXXXXXXXXXXXXX.',
+        'XX..XX..XX..XX..XX.X.',
+        'XX..XX..XX..XX..XX.X.',
+        'XXXXXXXXXXXXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXX',
+        '...XXX........XXX....',
+        '...XXX........XXX....',
+    ],
+]
+
+
+def draw_icon(picture, white, black, plate_top, plate, plate_bottom, ride=False):
+    """One icon. Its anchor is the end of the tip; the second plate of a ride has the same anchor, but no tip."""
     w, h = PLATE_W, PLATE_H + TIP_H
     img = [[T] * w for _ in range(h)]
     middle = w // 2
@@ -130,12 +159,13 @@ def draw_icon(picture, white, black, plate_top, plate, plate_bottom):
                 img[y][x] = plate_top if y == 1 else plate_bottom if y == PLATE_H - 2 else plate
 
     # The tip, open towards the plate.
-    for i in range(TIP_H):
+    for i in range(0 if ride else TIP_H):
         half = TIP_H - 1 - i
         for x in range(middle - half, middle + half + 1):
             img[PLATE_H + i][x] = black if abs(x - middle) == half else plate_bottom
-    for x in range(middle - TIP_H + 2, middle + TIP_H - 1):
-        img[PLATE_H - 1][x] = plate_bottom
+    if not ride:
+        for x in range(middle - TIP_H + 2, middle + TIP_H - 1):
+            img[PLATE_H - 1][x] = plate_bottom
 
     # The picture with a dark outline, so it can be read on every company colour.
     pw, ph = max(len(row) for row in picture), len(picture)
@@ -147,9 +177,12 @@ def draw_icon(picture, white, black, plate_top, plate, plate_bottom):
             img[y + dy][x + dx] = black
     for x, y in pixels:
         img[y][x] = white
+    if ride:
+        return img[:PLATE_H], w - 1 - middle, -(h - 1)
     return img, -middle, -(h - 1)
 
 
 def draw_icons(nearest):
     """All icons as (rows, xrel, yrel)."""
-    return [draw_icon(p, nearest((252, 252, 252)), nearest((16, 16, 16)), 203, 201, 200) for p in PICTURES]
+    colours = nearest((252, 252, 252)), nearest((16, 16, 16)), 203, 201, 200
+    return [draw_icon(p, *colours) for p in PICTURES] + [draw_icon(p, *colours, ride=True) for p in RIDE_PICTURES]

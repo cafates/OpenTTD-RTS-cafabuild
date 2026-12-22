@@ -285,7 +285,7 @@ static TileIndex RtsFindExitTile(const TileArea &area)
 		if (fallback == INVALID_TILE) fallback = tile;
 		bool free = true;
 		for (const Squad *sq : Squad::Iterate()) {
-			if (!sq->IsAboard() && sq->GetTile() == tile) {
+			if (!sq->IsInside() && sq->GetTile() == tile) {
 				free = false;
 				break;
 			}
@@ -560,7 +560,7 @@ RtsBuilding *RtsPlaceBuilding(RtsBuildingType type, TileIndex tile, Owner owner,
 
 	/* Squads that stood here step aside. */
 	for (Squad *sq : Squad::Iterate()) {
-		if (sq->IsAboard() || sq->IsInBunker()) continue;
+		if (sq->IsInside() || sq->IsInBunker()) continue;
 		if (area.Contains(sq->GetTile()) && sq->state == SquadState::Idle) {
 			const TileIndex free_tile = RtsNearestTileAround(area, sq->GetTile());
 			if (free_tile != INVALID_TILE) sq->GoTo(free_tile);
@@ -774,7 +774,7 @@ static void RtsDepotTick(const RtsBuilding *b, Owner owner)
 	if (!heal && !refill) return;
 
 	for (Squad *sq : Squad::Iterate()) {
-		if (sq->owner != owner || sq->IsVehicle() || sq->IsAboard() || Squad::IsValidID(sq->enemy)) continue;
+		if (sq->owner != owner || sq->IsVehicle() || sq->IsInside() || Squad::IsValidID(sq->enemy)) continue;
 		if (b->GetDistanceSquared(sq->x, sq->y) > static_cast<int64_t>(RTS_SERVICE_DISTANCE) * RTS_SERVICE_DISTANCE) continue;
 
 		if (heal) {
@@ -787,7 +787,7 @@ static void RtsDepotTick(const RtsBuilding *b, Owner owner)
 			}
 		}
 
-		if (!refill || sq->state != SquadState::Idle || sq->soldiers.size() >= sq->full_size || !Soldier::CanAllocateItem()) continue;
+		if (!refill || sq->state != SquadState::Idle || sq->ride_state == RtsRideState::Boarding || sq->soldiers.size() >= sq->full_size || !Soldier::CanAllocateItem()) continue;
 		/* What one soldier of such a squad costs. */
 		const RtsHireInfo &hi = RtsGetHireInfo(sq);
 		const Money cost = hi.cost / hi.soldiers;

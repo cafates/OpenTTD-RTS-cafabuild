@@ -30,6 +30,7 @@
 #include "rts_building.h"
 #include "rts_gui.h"
 #include "rts_icons.h"
+#include "rts_ride.h"
 #include "rts_sprites.h"
 #include "rts_unit.h"
 
@@ -65,6 +66,11 @@ static std::optional<Point> RtsGetIconPos(const Squad *sq)
 		return Point{ roof.x, roof.y - RTS_ICON_ABOVE_ROOF * RTS_ZB };
 	}
 
+	if (sq->IsRiding()) {
+		const Point &seat = Soldier::Get(sq->soldiers.front())->screen;
+		return Point{ seat.x, seat.y - RTS_ICON_ABOVE_SOLDIER * RTS_ZB };
+	}
+
 	std::vector<int> xs;
 	std::vector<int> ys;
 	for (SoldierID id : sq->soldiers) {
@@ -98,6 +104,7 @@ static std::optional<Point> RtsGetIconPos(const Squad *sq)
 static Point RtsGetIconTip(const Viewport &vp, const RtsIcon &icon)
 {
 	Point tip = { UnScaleByZoom(icon.pos.x - vp.virtual_left, vp.zoom) + vp.left, UnScaleByZoom(icon.pos.y - vp.virtual_top, vp.zoom) + vp.top };
+	tip.y -= icon.stack * (GetSpriteSize(icon.sprite).height - ScaleGUITrad(RTS_ICON_TIP_HEIGHT));
 	if (icon.town_name_width == 0) return tip;
 
 	Point offset;
@@ -122,7 +129,8 @@ static Rect RtsGetIconRect(const Viewport &vp, const RtsIcon &icon)
 	const Dimension size = GetSpriteSize(icon.sprite, &offset); // Includes the offset.
 	const auto [x, y] = RtsGetIconTip(vp, icon);
 	const int frame = ScaleGUITrad(2);
-	return { x + offset.x - frame, y + offset.y - frame, x + static_cast<int>(size.width) + frame, y + static_cast<int>(size.height) + frame };
+	const int width = static_cast<int>(icon.ride != 0 ? GetSpriteSize(icon.ride).width : size.width); // The picture of the vehicle is on the right.
+	return { x + offset.x - frame, y + offset.y - frame, x + width + frame, y + static_cast<int>(size.height) + frame };
 }
 
 /**
@@ -148,9 +156,11 @@ static void RtsMarkIconDirty(const RtsIcon &icon)
 void RtsUpdateIcons()
 {
 	if (HasModalProgress()) return;
+	RtsUpdateRidePaths();
 
 	std::vector<RtsIcon> icons;
 	icons.reserve(Squad::GetNumItems());
+	std::map<VehicleID, uint8_t> riders;
 	for (const Squad *sq : Squad::Iterate()) {
 		const auto pos = RtsGetIconPos(sq);
 		if (!pos.has_value()) continue;
@@ -160,6 +170,10 @@ void RtsUpdateIcons()
 		icon.owner = sq->owner;
 		icon.sprite = SPR_RTS_ICON + (sq->IsVehicle() ? to_underlying(RtsWeapon::InfantryEnd) + to_underlying(sq->type) - 1 : to_underlying(sq->weapon));
 		if (sq->owner == _local_company) icon.layer = RtsIsSquadSelected(sq->index) ? RtsIconLayer::Selected : RtsIconLayer::Own;
+		if (sq->IsRiding() || (sq->ride_state != RtsRideState::None && sq->owner == _local_company)) {
+			icon.ride = SPR_RTS_RIDE_ICON + (sq->ride_type == VehicleType::Train ? 0 : 1);
+		}
+		if (sq->IsRiding()) icon.stack = riders[sq->ride_vehicle]++;
 		icon.pos = *pos;
 		icon.tile = sq->GetTile();
 		if (const Town *t = Town::GetIfValid(sq->town); t != nullptr) {
@@ -218,9 +232,11 @@ void RtsDrawIcons(const Viewport &vp)
 			Point offset;
 			const Dimension size = GetSpriteSize(icon->sprite, &offset);
 			const int tip = ScaleGUITrad(RTS_ICON_TIP_HEIGHT);
-			GfxFillRect(x + offset.x - frame, y + offset.y - frame, x + static_cast<int>(size.width) - 1 + frame, y + static_cast<int>(size.height) - 1 - tip + frame, PC_WHITE);
+			const int width = static_cast<int>(icon->ride != 0 ? GetSpriteSize(icon->ride).width : size.width);
+			GfxFillRect(x + offset.x - frame, y + offset.y - frame, x + width - 1 + frame, y + static_cast<int>(size.height) - 1 - tip + frame, PC_WHITE);
 		}
 		DrawSprite(icon->sprite, RtsGetOwnerPalette(icon->owner), x, y);
+		if (icon->ride != 0) DrawSprite(icon->ride, RtsGetOwnerPalette(icon->owner), x, y);
 	}
 }
 

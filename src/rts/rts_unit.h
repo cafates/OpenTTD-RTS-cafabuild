@@ -13,7 +13,9 @@
 #include "rts_type.h"
 #include "../company_type.h"
 #include "../direction_type.h"
+#include "../station_type.h"
 #include "../town_type.h"
+#include "../vehicle_type.h"
 #include "../core/geometry_type.hpp"
 
 using SquadPool = Pool<Squad, SquadID, 16>;
@@ -48,10 +50,12 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	uint8_t turret_wait = 0; ///< Vehicle: ticks until the turret can turn again.
 	uint8_t second_burst = 0; ///< Vehicle: shots left in the current burst of the second weapon.
 	uint16_t second_cooldown = 0; ///< Vehicle: ticks until the second weapon may shoot again.
+	VehicleID seat = VehicleID::Invalid(); ///< The part of a train or road vehicle where he has a seat. Counted in Vehicle::rts_troops.
+	bool seated = false; ///< Does he sit there already? Otherwise he is still running to it.
 
 	/* Copies of the state of the squad, for speed: not saved, restored after loading. */
 	RtsUnitType type = RtsUnitType::Infantry; ///< Same as Squad::type.
-	bool aboard = false; ///< Is he inside a carrier (see Squad::carrier)?
+	bool aboard = false; ///< Is he inside a carrier (see Squad::carrier), a train or a road vehicle (see #seated)?
 	bool in_bunker = false; ///< Is he inside a pillbox (see Squad::bunker)? He can shoot and be hit there, but is not drawn.
 
 	/* Drawing cache: not saved, not part of the simulation. */
@@ -118,6 +122,18 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	RtsBuildingID enter = RtsBuildingID::Invalid(); ///< The pillbox the squad was ordered to get into.
 	RtsBuildingID work = RtsBuildingID::Invalid(); ///< Engineers: the building they were ordered to build or repair.
 
+	RtsRideState ride_state = RtsRideState::None; ///< Riding on a train or road vehicle, see rts_ride.h.
+	bool seek_ride = false; ///< When the next path is planned, look whether riding is faster.
+	bool ride_leave = false; ///< Get out at the next stop, whatever it is: there is a new order.
+	uint8_t rides = 0; ///< Number of rides planned for the current order, so nobody rides around forever.
+	TileIndex ride_goal = INVALID_TILE; ///< Where the squad was ordered to; #dest is the station while it goes there.
+	StationID ride_from = StationID::Invalid(); ///< The station where the squad gets in.
+	StationID ride_to = StationID::Invalid(); ///< The station where it gets out.
+	VehicleType ride_type = VehicleType::Invalid; ///< Train or road vehicle.
+	VehicleID ride_vehicle = VehicleID::Invalid(); ///< The front of the vehicle, from RtsRideState::Boarding on.
+	uint16_t ride_wait = 0; ///< Ticks spent waiting, getting in, or inside a vehicle that does not move.
+	uint16_t ride_limit = 0; ///< The squad walks after waiting this long at the station.
+
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
 		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), weapon(weapon), x(x), y(y), seg_x(x), seg_y(y) {}
@@ -127,6 +143,12 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	inline bool IsVehicle() const { return this->type != RtsUnitType::Infantry; }
 	/** @return Is the squad inside a carrier? */
 	inline bool IsAboard() const { return this->carrier != SquadID::Invalid(); }
+	/** @return Is the squad inside a train or road vehicle? */
+	inline bool IsRiding() const { return this->ride_state == RtsRideState::Riding; }
+	/** @return Is the squad inside something that moves, so it is not on the map? */
+	inline bool IsInside() const { return this->IsAboard() || this->IsRiding(); }
+	/** @return Where the player ordered the squad to, or INVALID_TILE. */
+	inline TileIndex GetOrderTile() const { return this->ride_goal != INVALID_TILE ? this->ride_goal : this->dest; }
 	/** @return Is the squad inside a pillbox? */
 	inline bool IsInBunker() const { return this->bunker != RtsBuildingID::Invalid(); }
 	/** @return Are these engineers, who can build? */

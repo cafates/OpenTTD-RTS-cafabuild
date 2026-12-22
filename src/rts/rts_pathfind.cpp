@@ -188,6 +188,19 @@ int RtsWalkSpeed(TileIndex tile, RtsUnitType type)
 }
 
 /**
+ * Walking speed of infantry on the way to a tile: slower on long marches, so trains and buses are worth it.
+ * @param tile Where the squad is.
+ * @param dest Where it goes, or INVALID_TILE.
+ * @return Speed in RTS units per tick.
+ */
+int RtsMarchSpeed(TileIndex tile, TileIndex dest)
+{
+	const int speed = RtsWalkSpeed(tile);
+	if (dest == INVALID_TILE || DistanceMax(tile, dest) <= RTS_MARCH_DISTANCE) return speed;
+	return std::max<int>(1, speed / RTS_MARCH_SLOWDOWN);
+}
+
+/**
  * Find the walkable tile nearest to the given one.
  * @param tile Tile to start from.
  * @param radius How far to look, in tiles.

@@ -1560,8 +1560,9 @@ struct ReserveCargoAction {
 
 	bool operator()(Vehicle *v)
 	{
-		if (v->cargo_cap > v->cargo.RemainingCount() && MayLoadUnderExclusiveRights(st, v)) {
-			st->goods[v->cargo_type].GetOrCreateData().cargo.Reserve(v->cargo_cap - v->cargo.RemainingCount(),
+		const uint taken = v->cargo.RemainingCount() + v->rts_troops; // OpenTTD RTS: soldiers take seats too.
+		if (v->cargo_cap > taken && MayLoadUnderExclusiveRights(st, v)) {
+			st->goods[v->cargo_type].GetOrCreateData().cargo.Reserve(v->cargo_cap - taken,
 					&v->cargo, next_station, v->GetCargoTile());
 		}
 
@@ -1748,7 +1749,7 @@ static void LoadUnloadVehicle(Vehicle *front)
 		if (front->current_order.GetLoadType() == OrderLoadType::NoLoad || front->vehicle_flags.Test(VehicleFlag::StopLoading)) continue;
 
 		/* This order has a refit, if this is the first vehicle part carrying cargo and the whole vehicle is empty, try refitting. */
-		if (front->current_order.IsRefit() && artic_part == 1) {
+		if (front->current_order.IsRefit() && artic_part == 1 && v->rts_troops == 0) { // OpenTTD RTS: not with soldiers inside.
 			HandleStationRefit(v, consist_capleft, st, next_station, front->current_order.GetRefitCargo());
 			ge = &st->goods[v->cargo_type];
 		}
@@ -1781,7 +1782,8 @@ static void LoadUnloadVehicle(Vehicle *front)
 
 		assert(v->cargo_cap >= v->cargo.StoredCount());
 		/* Capacity available for loading more cargo. */
-		uint cap_left = v->cargo_cap - v->cargo.StoredCount();
+		const uint taken = v->cargo.StoredCount() + v->rts_troops; // OpenTTD RTS: soldiers take seats too.
+		uint cap_left = v->cargo_cap > taken ? v->cargo_cap - taken : 0;
 
 		if (cap_left > 0) {
 			/* If vehicle can load cargo, reset time_since_pickup. */
@@ -1836,7 +1838,7 @@ static void LoadUnloadVehicle(Vehicle *front)
 			}
 		}
 
-		if (v->cargo.StoredCount() >= v->cargo_cap) {
+		if (v->cargo.StoredCount() + v->rts_troops >= v->cargo_cap) {
 			cargo_full.Set(v->cargo_type);
 		} else {
 			cargo_not_full.Set(v->cargo_type);

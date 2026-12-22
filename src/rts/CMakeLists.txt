@@ -24,6 +24,9 @@ add_files(
     rts_pathfind.cpp
     rts_pathfind.h
     rts_position.cpp
+    rts_ride.cpp
+    rts_ride.h
+    rts_ride_gui.cpp
     rts_sl.cpp
     rts_sprites.h
     rts_town.cpp

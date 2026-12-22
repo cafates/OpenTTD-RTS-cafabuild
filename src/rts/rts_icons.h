@@ -33,6 +33,8 @@ struct RtsIcon {
 	Owner owner = INVALID_OWNER; ///< Owner of the squad.
 	SpriteID sprite = 0; ///< The picture.
 	RtsIconLayer layer = RtsIconLayer::Others; ///< Drawing order.
+	SpriteID ride = 0; ///< Picture of the vehicle that the squad rides on or waits for, drawn beside the icon; 0 for none.
+	uint8_t stack = 0; ///< Number of icons below this one, when several squads ride together.
 	Point pos{}; ///< Where the tip of the icon points, in viewport coordinates.
 	TileIndex tile = INVALID_TILE; ///< Where the squad is, for the smallmap.
 	Point town_name{}; ///< Militia: middle of the upper edge of the name of its town, in viewport coordinates.

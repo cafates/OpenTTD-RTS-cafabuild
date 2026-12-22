@@ -13,10 +13,12 @@
  *  - the icon above a squad or vehicle (see rts_icons.cpp) works like the squad itself for every click;
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
- *  - right click (without dragging): send the selected squads there;
+ *  - right click (without dragging): send the selected squads there; infantry rides on own trains and road vehicles
+ *    when that is faster, unless Ctrl is pressed;
  *  - right click on an enemy soldier or vehicle: the selected squads attack it;
  *  - right click on an own armoured personnel carrier: a selected squad gets in;
  *  - U, or right click on the carrier when only it is selected: the squad inside gets out;
+ *    a squad on a train or road vehicle gets out at the next stop;
  *  - left click on the flag of a town or on a military building: its window;
  *  - right click with engineers on an own building: they build or repair it;
  *  - right click with infantry on an own pillbox: the squad gets in (U: out again);
@@ -54,6 +56,7 @@
 #include "rts_cmd.h"
 #include "rts_cover.h"
 #include "rts_pathfind.h"
+#include "rts_ride.h"
 #include "rts_effects.h"
 #include "rts_sprites.h"
 
@@ -202,7 +205,7 @@ void RtsMarkRallyDirty(TileIndex tile)
  */
 static void RtsMarkDestDirty(const Squad *sq)
 {
-	RtsMarkRallyDirty(sq->dest);
+	RtsMarkRallyDirty(sq->GetOrderTile());
 	const Squad *target = Squad::GetIfValid(sq->target);
 	if (target != nullptr) {
 		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
@@ -485,7 +488,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	};
 	for (SquadID id : _rts_selection) {
 		const Squad *sq = Squad::GetIfValid(id);
-		if (RtsIsOwnSquad(sq) && sq->dest != INVALID_TILE) add_flag(sq->dest);
+		if (RtsIsOwnSquad(sq) && sq->GetOrderTile() != INVALID_TILE) add_flag(sq->GetOrderTile());
 	}
 	/* And the rally points of the places whose windows are open. */
 	for (TileIndex tile : RtsGetShownRallyPoints()) add_flag(tile);
@@ -739,6 +742,7 @@ void RtsViewportDrawOverlay(const Viewport &vp)
 		RtsDrawPassengers(vp);
 		RtsDrawCoverMarks(vp);
 	}
+	RtsDrawRidePaths(vp);
 	RtsDrawIcons(vp);
 
 	if (!_rts_box.active) return;
@@ -791,7 +795,7 @@ static const Soldier *RtsFindSoldierAt(const Viewport &vp, int x, int y, bool en
 	if (const Squad *sq = Squad::GetIfValid(RtsFindIconAt(vp, x, y, enemy)); sq != nullptr) {
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *s = Soldier::Get(id);
-			if (s->IsOnMap()) return s;
+			if (s->IsOnMap() || (s->IsAlive() && s->seated)) return s;
 		}
 	}
 
@@ -1143,13 +1147,13 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 
 	for (size_t i = 0; i < squads.size(); i++) {
 		TileIndex dest = i < dests.size() ? dests[i] : target;
-		Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, squads[i], dest);
+		Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, squads[i], dest, _ctrl_pressed);
 	}
 }
 
 /**
  * A key was pressed and no window wanted it. Orders for the selected squads:
- * D digs a trench where the squad stands, U lets the squad out of a carrier or pillbox.
+ * D digs a trench where the squad stands, U lets the squad out of a carrier or pillbox, or out of a train or road vehicle at the next stop.
  * @param keycode The key code, with modifiers.
  * @return EventState::Handled if the key was used.
  */
@@ -1162,7 +1166,7 @@ EventState RtsHandleKeypress(uint16_t keycode)
 		const Squad *sq = Squad::GetIfValid(id);
 		if (!RtsIsOwnSquad(sq)) continue;
 		if (keycode == 'U') {
-			if (!sq->IsInBunker() && (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr)) continue;
+			if (!sq->IsInBunker() && !sq->IsRiding() && (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr)) continue;
 			Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, id);
 			any = true;
 			continue;
