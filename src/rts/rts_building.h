@@ -62,6 +62,12 @@ struct RtsHireInfo {
 
 const RtsHireInfo &RtsGetHireInfo(RtsHire hire);
 
+/** Every minute a unit costs this part of its price, in percent. */
+static constexpr int RTS_UPKEEP_PERCENT = 5;
+
+const RtsHireInfo &RtsGetHireInfo(const Squad *sq);
+Money RtsGetUpkeep(const Squad *sq);
+
 /** A unit that was ordered and paid for. */
 struct RtsOrder {
 	RtsHire hire = RtsHire::End; ///< The unit.

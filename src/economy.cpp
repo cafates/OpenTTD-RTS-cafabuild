@@ -558,8 +558,9 @@ static void CompanyCheckBankrupt(Company *c)
 	/* If "Infinite money" setting is on, companies should not go bankrupt. */
 	if (_settings_game.difficulty.infinite_money) return;
 
-	/*  If the company has money again, it does not go bankrupt */
-	if (c->money - c->current_loan >= -c->GetMaxLoan()) {
+	/*  If the company has money again, it does not go bankrupt.
+	 * Players (OpenTTD RTS) never do: their armies fight on in debt. */
+	if (!c->is_ai || c->money - c->current_loan >= -c->GetMaxLoan()) {
 		int previous_months_of_bankruptcy = CeilDiv(c->months_of_bankruptcy, 3);
 		c->months_of_bankruptcy = 0;
 		c->bankrupt_asked = CompanyMask{};

@@ -124,6 +124,12 @@ struct RtsPlaceWindow : Window {
 		return b == nullptr || !b->IsFinished() ? std::span<const RtsHire>{} : RtsGetHireOptions(b->type);
 	}
 
+	/** @return Does the local player still need a first town, and is this town small enough? */
+	bool CanStartHere() const
+	{
+		return Company::IsValidID(_local_company) && !RtsHasTown(_local_company) && Town::Get(this->GetTownID())->cache.population <= RtsGetFirstTownLimit();
+	}
+
 	/**
 	 * Show the parts of the window that are of use now.
 	 * @return \c true if the size of the window changes.
@@ -138,7 +144,7 @@ struct RtsPlaceWindow : Window {
 		for (uint i = 0; i < RTS_HIRE_BUTTONS; i++) show(WID_RP_HIRE_SEL + i, i < options);
 		show(WID_RP_QUEUE_SEL, options > 0);
 		const RtsTown *t = RtsGetTown(this->GetTownID());
-		show(WID_RP_CLAIM_SEL, t != nullptr && t->IsNeutral() && Company::IsValidID(_local_company) && !RtsHasTown(_local_company));
+		show(WID_RP_CLAIM_SEL, t != nullptr && t->IsNeutral() && this->CanStartHere());
 		const RtsBuilding *b = this->GetBuilding();
 		show(WID_RP_LEAVE_SEL, b != nullptr && b->type == RtsBuildingType::Pillbox && this->IsOwn() && RtsGetGarrison(b) != nullptr);
 		return changed;
@@ -157,7 +163,8 @@ struct RtsPlaceWindow : Window {
 			if (i >= options.size()) return {};
 			const RtsProduction *p = this->GetProduction();
 			const RtsOrder order = p == nullptr ? RtsOrder{ options[i] } : p->MakeOrder(options[i]);
-			return GetString(STR_RTS_HIRE_BUTTON, RtsGetHireInfo(order.hire).string, order.GetCost(), RoundDivSU(order.GetTicks(), 37));
+			const RtsHireInfo &hi = RtsGetHireInfo(order.hire);
+			return GetString(STR_RTS_HIRE_BUTTON, hi.string, order.GetCost(), RoundDivSU(order.GetTicks(), 37), hi.cost * RTS_UPKEEP_PERCENT / 100);
 		}
 		return this->Window::GetWidgetString(widget, stringid);
 	}
@@ -180,7 +187,7 @@ struct RtsPlaceWindow : Window {
 					/* The same width everywhere, so the window does not jump. */
 					for (uint i = 0; i < to_underlying(RtsHire::End); i++) {
 						const RtsHireInfo &hi = RtsGetHireInfo(static_cast<RtsHire>(i));
-						Dimension d = GetStringBoundingBox(GetString(STR_RTS_HIRE_BUTTON, hi.string, hi.cost, RoundDivSU(hi.ticks, 37)));
+						Dimension d = GetStringBoundingBox(GetString(STR_RTS_HIRE_BUTTON, hi.string, hi.cost, RoundDivSU(hi.ticks, 37), hi.cost * RTS_UPKEEP_PERCENT / 100));
 						d.width += padding.width;
 						d.height += padding.height;
 						size = maxdim(size, d);
@@ -206,10 +213,18 @@ struct RtsPlaceWindow : Window {
 				if (sq->owner == RTS_MILITIA_OWNER && sq->town == this->GetTownID()) militia += static_cast<uint>(sq->soldiers.size());
 			}
 			DrawString(tr, GetString(STR_RTS_PLACE_MILITIA, militia));
+			if (Company::IsValidID(_local_company) && !RtsHasTown(_local_company) && !this->CanStartHere()) {
+				tr.top += line;
+				DrawString(tr, GetString(STR_RTS_PLACE_TOO_BIG, RtsGetFirstTownLimit()));
+			}
 		} else {
 			DrawString(tr, GetString(STR_RTS_PLACE_OWNER, t->owner));
 			tr.top += line;
 			DrawString(tr, GetString(STR_RTS_PLACE_INCOME, RtsGetTownIncome(*t)));
+			if (this->IsOwn()) {
+				tr.top += line;
+				DrawString(tr, GetString(STR_RTS_PLACE_UPKEEP, RtsGetIncome(t->owner), RtsGetArmyUpkeep(t->owner)));
+			}
 		}
 		tr.top += line;
 		if (t != nullptr && t->progress_capture > 0 && Company::IsValidID(t->captor)) {

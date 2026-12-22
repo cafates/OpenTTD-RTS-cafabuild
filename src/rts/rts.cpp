@@ -473,6 +473,10 @@ static bool ConRtsTowns(std::span<std::string_view> argv)
 			state.IsNeutral() ? std::string{} : fmt::format(", income {}", static_cast<int64_t>(RtsGetTownIncome(state))),
 			RtsGetProductionText(state));
 	}
+	for (const Company *c : Company::Iterate()) {
+		IConsolePrint(CC_DEFAULT, "{}: money {}, a minute: income {}, army {}", RtsGetOwnerText(c->index), static_cast<int64_t>(c->money),
+			static_cast<int64_t>(RtsGetIncome(c->index)), static_cast<int64_t>(RtsGetArmyUpkeep(c->index)));
+	}
 	return true;
 }
 

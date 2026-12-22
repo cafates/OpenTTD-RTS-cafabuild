@@ -25,6 +25,7 @@
 #include "../landscape.h"
 #include "../map_func.h"
 #include "../news_func.h"
+#include "../settings_type.h"
 #include "../strings_func.h"
 #include "../texteff.hpp"
 #include "../town.h"
@@ -55,10 +56,13 @@ static constexpr uint RTS_CAPTURE_DECAY = 6;
 /** A town that likes a company less than this is captured at half the speed. */
 static constexpr int RTS_CAPTURE_BAD_RATING = RATING_VERYPOOR;
 
-/** Towns pay their owner this often (in ticks): once a minute. */
+/** Towns pay their owner, and companies pay their army, this often (in ticks): once a minute. */
 static constexpr uint RTS_INCOME_INTERVAL = 30 * Ticks::DAY_TICKS;
 /** Income per inhabitant every time. */
-static constexpr int RTS_INCOME_PER_PERSON = 5;
+static constexpr int RTS_INCOME_PER_PERSON = 1;
+
+/** Nobody can choose a bigger town as first town, unless all free towns are bigger. */
+static constexpr uint32_t RTS_FIRST_TOWN_POPULATION = 500;
 
 /** The militia comes back after this many days without strangers around (about 5 minutes). */
 static constexpr uint8_t RTS_MILITIA_WAIT_DAYS = 150;
@@ -109,6 +113,20 @@ bool RtsHasTown(Owner owner)
 }
 
 /**
+ * How big can the first town of a company be? Bigger ones must be captured.
+ * When no free town is small enough, the smallest one can be chosen, so everybody can start.
+ * @return The largest population.
+ */
+uint32_t RtsGetFirstTownLimit()
+{
+	uint32_t smallest = UINT32_MAX;
+	for (const auto &[town, t] : _rts_towns) {
+		if (t.IsFree() && Town::IsValidID(town)) smallest = std::min(smallest, Town::Get(town)->cache.population);
+	}
+	return smallest == UINT32_MAX ? RTS_FIRST_TOWN_POPULATION : std::max(smallest, RTS_FIRST_TOWN_POPULATION);
+}
+
+/**
  * Money a town pays its owner once a minute. A town that hates its owner pays down to half of it.
  * @param t The town.
  * @return The money.
@@ -119,6 +137,34 @@ Money RtsGetTownIncome(const RtsTown &t)
 	if (town == nullptr) return 0;
 	const int rating = Company::IsValidID(t.owner) ? town->ratings[t.owner] : 0;
 	return static_cast<int64_t>(town->cache.population) * RTS_INCOME_PER_PERSON * (100 + std::min(rating, 0) / 20) / 100;
+}
+
+/**
+ * Money a company gets from all its towns once a minute.
+ * @param owner The company.
+ * @return The money.
+ */
+Money RtsGetIncome(Owner owner)
+{
+	Money income = 0;
+	for (const auto &[town, t] : _rts_towns) {
+		if (t.owner == owner) income += RtsGetTownIncome(t);
+	}
+	return income;
+}
+
+/**
+ * Money a company pays for all its squads and vehicles once a minute.
+ * @param owner The company.
+ * @return The money.
+ */
+Money RtsGetArmyUpkeep(Owner owner)
+{
+	Money upkeep = 0;
+	for (const Squad *sq : Squad::Iterate()) {
+		if (sq->owner == owner) upkeep += RtsGetUpkeep(sq);
+	}
+	return upkeep;
 }
 
 /**
@@ -346,6 +392,20 @@ static void RtsIncomeTick()
 	}
 }
 
+/** The companies pay their armies. An army fights on when there is no money: its owner gets into debt. */
+static void RtsUpkeepTick()
+{
+	for (const Company *c : Company::Iterate()) {
+		const Money upkeep = RtsGetArmyUpkeep(c->index);
+		if (upkeep <= 0) continue;
+		const bool had_money = c->money >= 0;
+		SubtractMoneyFromCompany(c->index, CommandCost(ExpensesType::Property, upkeep));
+		if (had_money && c->money < 0 && c->index == _local_company && !_settings_game.difficulty.infinite_money) {
+			AddNewsItem(GetEncodedString(STR_NEWS_RTS_IN_DEBT), NewsType::General, NewsStyle::Small, {NewsFlag::InColour});
+		}
+	}
+}
+
 /** Once a day: new and removed towns, and the militia. */
 static void RtsTownDailyLoop()
 {
@@ -399,7 +459,7 @@ static void RtsTownDailyLoop()
 	/* A new player does not know yet what to do. */
 	if (!_rts_told_to_claim && Company::IsValidID(_local_company)) {
 		_rts_told_to_claim = true;
-		if (!RtsHasTown(_local_company)) AddNewsItem(GetEncodedString(STR_NEWS_RTS_CHOOSE_TOWN), NewsType::General, NewsStyle::Small, {NewsFlag::InColour});
+		if (!RtsHasTown(_local_company)) AddNewsItem(GetEncodedString(STR_NEWS_RTS_CHOOSE_TOWN, RtsGetFirstTownLimit()), NewsType::General, NewsStyle::Small, {NewsFlag::InColour});
 	}
 }
 
@@ -408,7 +468,10 @@ void RtsTownTick()
 {
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) RtsTownDailyLoop();
 	if (TimerGameTick::counter % RTS_CAPTURE_INTERVAL == 0) RtsCaptureTick();
-	if (TimerGameTick::counter % RTS_INCOME_INTERVAL == 0) RtsIncomeTick();
+	if (TimerGameTick::counter % RTS_INCOME_INTERVAL == 0) {
+		RtsIncomeTick();
+		RtsUpkeepTick();
+	}
 	for (auto &[town, t] : _rts_towns) {
 		if (!t.queue.empty() && Company::IsValidID(t.owner) && Town::IsValidID(town)) t.Tick(t.owner, TileArea(Town::Get(town)->xy, 1, 1));
 	}
