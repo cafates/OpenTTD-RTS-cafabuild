@@ -317,7 +317,8 @@ CommandCost CmdRtsClaimTown(DoCommandFlags flags, TownID town_id)
 	const Town *town = Town::GetIfValid(town_id);
 	if (it == _rts_towns.end() || town == nullptr) return CMD_ERROR;
 	if (RtsHasTown(_current_company)) return CommandCost(STR_ERROR_RTS_HAS_TOWN);
-	if (!it->second.IsNeutral() || it->second.progress_capture != 0) return CommandCost(STR_ERROR_RTS_TOWN_TAKEN);
+	if (!it->second.IsFree()) return CommandCost(STR_ERROR_RTS_TOWN_TAKEN);
+	if (town->cache.population > RtsGetFirstTownLimit()) return CommandCost(STR_ERROR_RTS_TOWN_TOO_BIG);
 
 	uint soldiers = 0;
 	for (const auto &unit : RTS_FIRST_UNITS) soldiers += RtsGetHireInfo(unit.hire).soldiers;

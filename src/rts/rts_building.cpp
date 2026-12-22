@@ -146,6 +146,30 @@ const RtsHireInfo &RtsGetHireInfo(RtsHire hire)
 }
 
 /**
+ * Get the properties of the unit for hire that a squad or vehicle is, however it came into the game.
+ * @param sq The squad or vehicle.
+ * @return The properties.
+ */
+const RtsHireInfo &RtsGetHireInfo(const Squad *sq)
+{
+	for (const RtsHireInfo &hi : _rts_hires) {
+		if (hi.type == sq->type && (sq->IsVehicle() || hi.weapon == sq->weapon)) return hi;
+	}
+	NOT_REACHED();
+}
+
+/**
+ * Money that a squad or vehicle costs its owner once a minute: a part of the price, for the soldiers that are left.
+ * @param sq The squad or vehicle.
+ * @return The money.
+ */
+Money RtsGetUpkeep(const Squad *sq)
+{
+	const RtsHireInfo &hi = RtsGetHireInfo(sq);
+	return hi.cost * static_cast<int64_t>(sq->soldiers.size()) * RTS_UPKEEP_PERCENT / (hi.soldiers * 100);
+}
+
+/**
  * Find a kind of building by its name in console commands.
  * @param name The name.
  * @return The kind, or std::nullopt.
@@ -765,10 +789,8 @@ static void RtsDepotTick(const RtsBuilding *b, Owner owner)
 
 		if (!refill || sq->state != SquadState::Idle || sq->soldiers.size() >= sq->full_size || !Soldier::CanAllocateItem()) continue;
 		/* What one soldier of such a squad costs. */
-		Money cost = 0;
-		for (const RtsHireInfo &hi : _rts_hires) {
-			if (hi.type == RtsUnitType::Infantry && hi.weapon == sq->weapon) cost = hi.cost / hi.soldiers;
-		}
+		const RtsHireInfo &hi = RtsGetHireInfo(sq);
+		const Money cost = hi.cost / hi.soldiers;
 		if (GetAvailableMoney(owner) < cost) continue;
 		const TileIndex exit = RtsNearestTileAround(b->GetArea(), sq->GetTile());
 		if (exit == INVALID_TILE) continue;

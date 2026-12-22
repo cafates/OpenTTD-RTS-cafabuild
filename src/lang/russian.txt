@@ -4184,7 +4184,7 @@ STR_FINANCES_SECTION_TRAIN_RUNNING_COSTS                        :{GOLD}Поез�
 STR_FINANCES_SECTION_ROAD_VEHICLE_RUNNING_COSTS                 :{GOLD}Автотранспорт
 STR_FINANCES_SECTION_AIRCRAFT_RUNNING_COSTS                     :{GOLD}Авиация
 STR_FINANCES_SECTION_SHIP_RUNNING_COSTS                         :{GOLD}Суда
-STR_FINANCES_SECTION_INFRASTRUCTURE                             :{GOLD}Инфраструктура
+STR_FINANCES_SECTION_INFRASTRUCTURE                             :{GOLD}Инфраструктура и армия
 STR_FINANCES_SECTION_TRAIN_REVENUE                              :{GOLD}Поезда
 STR_FINANCES_SECTION_ROAD_VEHICLE_REVENUE                       :{GOLD}Автотранспорт
 STR_FINANCES_SECTION_AIRCRAFT_REVENUE                           :{GOLD}Авиация
@@ -6373,8 +6373,8 @@ STR_RTS_HIRE_ENGINEERS                                          :Инженер�
 STR_RTS_HIRE_TANK                                               :Танк
 STR_RTS_HIRE_CAR                                                :Броневик
 STR_RTS_HIRE_APC                                                :БТР
-STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} с
-STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Нанять. Деньги списываются сразу, а отряд выходит отсюда, когда будет готов
+STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} с, затем {CURRENCY_LONG} в минуту
+STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Нанять. Деньги списываются сразу, а отряд выходит отсюда, когда будет готов. Дальше он каждую минуту стоит денег, с потерями меньше
 STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}
 STR_RTS_PLACE_BUILDING_CAPTION                                  :{WHITE}{STRING}
 STR_RTS_PLACE_LOCATION_TOOLTIP                                  :{BLACK}Показать это место в главном окне
@@ -6382,6 +6382,8 @@ STR_RTS_PLACE_OWNER                                             :{BLACK}Влад
 STR_RTS_PLACE_NEUTRAL                                           :{BLACK}Город пока ничей
 STR_RTS_PLACE_MILITIA                                           :{BLACK}Ополченцы: {GOLD}{COMMA}
 STR_RTS_PLACE_INCOME                                            :{BLACK}Доход в минуту: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_UPKEEP                                            :{BLACK}Все города: {GOLD}{CURRENCY_LONG}{BLACK}, армия: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_TOO_BIG                                           :{BLACK}Начать здесь нельзя: больше {COMMA} жителей
 STR_RTS_PLACE_CAPTURE                                           :{RED}Захват, {COMPANY}: {NUM}%
 STR_RTS_PLACE_CONDITION                                         :{BLACK}Прочность: {GOLD}{NUM}%
 STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Строится: {GOLD}{NUM}%
@@ -6422,7 +6424,9 @@ STR_ERROR_RTS_CAN_T_SET_RALLY                                   :Не удало
 STR_ERROR_RTS_CAN_T_CLAIM                                       :Не удалось выбрать этот город...
 STR_ERROR_RTS_HAS_TOWN                                          :у вас уже есть город
 STR_ERROR_RTS_TOWN_TAKEN                                        :его уже держат или захватывают
-STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Выберите первый город: нажмите на флаг в его центре
+STR_ERROR_RTS_TOWN_TOO_BIG                                      :для первого города здесь слишком много жителей
+STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Выберите первый город, до {COMMA} жителей: нажмите на флаг в его центре
+STR_NEWS_RTS_IN_DEBT                                            :{BLACK}Нечем платить армии! Она воюет дальше, но нанимать и строить нельзя, пока вы в долгах
 STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLACK}{TOWN}: город атакован!{}Его захватывает {COMPANY}
 STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!
 STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!{}Раньше им владела компания {COMPANY}

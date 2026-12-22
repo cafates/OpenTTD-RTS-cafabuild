@@ -4009,7 +4009,7 @@ STR_FINANCES_SECTION_TRAIN_RUNNING_COSTS                        :{GOLD}Trains
 STR_FINANCES_SECTION_ROAD_VEHICLE_RUNNING_COSTS                 :{GOLD}Road Vehicles
 STR_FINANCES_SECTION_AIRCRAFT_RUNNING_COSTS                     :{GOLD}Aircraft
 STR_FINANCES_SECTION_SHIP_RUNNING_COSTS                         :{GOLD}Ships
-STR_FINANCES_SECTION_INFRASTRUCTURE                             :{GOLD}Infrastructure
+STR_FINANCES_SECTION_INFRASTRUCTURE                             :{GOLD}Infrastructure and Army
 STR_FINANCES_SECTION_TRAIN_REVENUE                              :{GOLD}Trains
 STR_FINANCES_SECTION_ROAD_VEHICLE_REVENUE                       :{GOLD}Road Vehicles
 STR_FINANCES_SECTION_AIRCRAFT_REVENUE                           :{GOLD}Aircraft
@@ -6112,8 +6112,8 @@ STR_RTS_HIRE_ENGINEERS                                          :Engineers
 STR_RTS_HIRE_TANK                                               :Tank
 STR_RTS_HIRE_CAR                                                :Armoured car
 STR_RTS_HIRE_APC                                                :Armoured personnel carrier
-STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} s
-STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Hire this unit. It is paid at once and appears here when it is ready
+STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} s, then {CURRENCY_LONG} a minute
+STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Hire this unit. It is paid at once and appears here when it is ready. From then on it costs money every minute, less when it has lost soldiers
 STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}
 STR_RTS_PLACE_BUILDING_CAPTION                                  :{WHITE}{STRING}
 STR_RTS_PLACE_LOCATION_TOOLTIP                                  :{BLACK}Centre the main view here
@@ -6121,6 +6121,8 @@ STR_RTS_PLACE_OWNER                                             :{BLACK}Owner: {
 STR_RTS_PLACE_NEUTRAL                                           :{BLACK}Nobody holds this town
 STR_RTS_PLACE_MILITIA                                           :{BLACK}Militia: {GOLD}{COMMA} soldier{P "" s}
 STR_RTS_PLACE_INCOME                                            :{BLACK}Income a minute: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_UPKEEP                                            :{BLACK}All towns: {GOLD}{CURRENCY_LONG}{BLACK}, army: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_TOO_BIG                                           :{BLACK}Too big for a first town: more than {COMMA} people
 STR_RTS_PLACE_CAPTURE                                           :{RED}Captured by {COMPANY}: {NUM}%
 STR_RTS_PLACE_CONDITION                                         :{BLACK}Condition: {GOLD}{NUM}%
 STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Under construction: {GOLD}{NUM}%
@@ -6161,7 +6163,9 @@ STR_ERROR_RTS_CAN_T_SET_RALLY                                   :Can't set the r
 STR_ERROR_RTS_CAN_T_CLAIM                                       :Can't choose this town...
 STR_ERROR_RTS_HAS_TOWN                                          :you have a town already
 STR_ERROR_RTS_TOWN_TAKEN                                        :somebody holds or attacks it
-STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Choose your first town: click on the flag in its centre
+STR_ERROR_RTS_TOWN_TOO_BIG                                      :too many people live there for a first town
+STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Choose your first town, up to {COMMA} people: click on the flag in its centre
+STR_NEWS_RTS_IN_DEBT                                            :{BLACK}No money left to pay your army! It fights on, but you can't hire or build until you are out of debt
 STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLACK}{TOWN} is under attack!{}{COMPANY} is capturing the town
 STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!
 STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!{}The town belonged to {COMPANY}

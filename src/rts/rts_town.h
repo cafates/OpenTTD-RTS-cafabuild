@@ -28,6 +28,8 @@ struct RtsTown : RtsProduction {
 
 	/** @return Does nobody hold the town? */
 	inline bool IsNeutral() const { return this->owner == RTS_MILITIA_OWNER; }
+	/** @return Does nobody hold or attack the town? */
+	inline bool IsFree() const { return this->IsNeutral() && this->progress_capture == 0; }
 };
 
 /** The towns, by their ID. Ordered, so it is always iterated in the same order. */
@@ -39,7 +41,10 @@ static constexpr uint16_t RTS_CAPTURE_WORK = 6 * 2220;
 const RtsTown *RtsGetTown(TownID town);
 Owner RtsGetTownOwner(TownID town);
 bool RtsHasTown(Owner owner);
+uint32_t RtsGetFirstTownLimit();
 Money RtsGetTownIncome(const RtsTown &t);
+Money RtsGetIncome(Owner owner);
+Money RtsGetArmyUpkeep(Owner owner);
 Point RtsGetFlagPoint(TownID town);
 uint RtsGetBuildRadius(TownID town);
 void RtsSetTownOwner(RtsTown &t, Owner owner);
