@@ -331,7 +331,7 @@ static void DistributeQueue(CommandQueue &queue, const NetworkClientSocket *owne
 	/* When replaying we do not want this limitation. */
 	int to_go = UINT16_MAX;
 #else
-	int to_go = _settings_client.network.commands_per_frame;
+	int to_go = std::max<int>(_settings_client.network.commands_per_frame, RTS_MIN_COMMANDS_PER_FRAME); // OpenTTD RTS: orders to many squads.
 	if (owner == nullptr) {
 		/* This is the server, use the commands_per_frame_server setting if higher */
 		to_go = std::max<int>(to_go, _settings_client.network.commands_per_frame_server);
