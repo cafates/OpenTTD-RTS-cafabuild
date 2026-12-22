@@ -142,7 +142,7 @@ static std::tuple<int, int, int> RtsAttackMarkerPos(const Squad *sq)
 {
 	int wx = sq->x / RTS_SUBPIXELS;
 	int wy = sq->y / RTS_SUBPIXELS;
-	return { wx, wy, GetSlopePixelZ(Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE), Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE)) };
+	return { wx, wy, RtsGroundPixelZ(wx, wy) };
 }
 
 /**
@@ -156,7 +156,7 @@ static std::optional<std::tuple<int, int, int>> RtsFireMarkerPos(const Squad *sq
 	if (c != nullptr && c->IsVisible()) {
 		int wx = c->WorldX();
 		int wy = c->WorldY();
-		return std::make_tuple(wx, wy, GetSlopePixelZ(Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE), Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE)));
+		return std::make_tuple(wx, wy, RtsGroundPixelZ(wx, wy));
 	}
 	if (const RtsBuilding *b = RtsGetBuildingAt(sq->fire_tile); b != nullptr) {
 		const Point centre = b->GetCentre();
@@ -180,7 +180,7 @@ void RtsMarkRallyDirty(TileIndex tile)
 	if (tile >= Map::Size()) return;
 	int wx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
 	int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
-	Point pt = RemapCoords(wx, wy, GetSlopePixelZ(wx, wy));
+	Point pt = RemapCoords(wx, wy, RtsGroundPixelZ(wx, wy));
 	MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
 }
 
@@ -466,7 +466,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	auto add_flag = [&](TileIndex tile) {
 		int wx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
 		int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
-		int wz = GetSlopePixelZ(wx, wy);
+		int wz = RtsGroundPixelZ(wx, wy);
 		Point pt = RemapCoords(wx, wy, wz);
 		if (pt.x + 10 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 14 * RTS_ZB > b) return;
 		AddSortableSpriteToDraw(SPR_RTS_DEST_FLAG, RtsGetOwnerPalette(_local_company), wx, wy, wz, flag_bounds);
