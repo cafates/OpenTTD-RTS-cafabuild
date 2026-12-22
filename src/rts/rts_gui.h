@@ -40,6 +40,7 @@ EventState RtsHandleKeypress(uint16_t keycode);
 
 void RtsMarkRallyDirty(TileIndex tile);
 TileIndex RtsGetMainViewportCentreTile();
+Colours RtsGetOwnerColour(Owner owner);
 PaletteID RtsGetOwnerPalette(Owner owner);
 
 #endif /* RTS_GUI_H */

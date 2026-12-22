@@ -10,6 +10,7 @@
  *
  * Controls (only when no build tool is active):
  *  - left click on a soldier: select its squad (Shift: add/remove);
+ *  - the icon above a squad or vehicle (see rts_icons.cpp) works like the squad itself for every click;
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
  *  - right click (without dragging): send the selected squads there;
@@ -42,6 +43,7 @@
 #include "../window_gui.h"
 #include "../zoom_func.h"
 #include "rts_gui.h"
+#include "rts_icons.h"
 #include "rts_base_gui.h"
 #include "rts_building.h"
 #include "rts_civilian.h"
@@ -116,18 +118,28 @@ static bool RtsIsOwnSquad(const Squad *sq)
 }
 
 /**
- * Palette of the uniforms of an owner: the company colour, brown for the militia, grey for the test enemies.
+ * Colour of an owner: the company colour, brown for the militia, grey for the test enemies.
+ * @param owner The owner.
+ * @return The colour.
+ */
+Colours RtsGetOwnerColour(Owner owner)
+{
+	if (Company::IsValidID(owner)) return _company_colours[owner];
+	if (owner == RTS_MILITIA_OWNER) return Colours::Brown;
+	/* Test enemies: grey, or white if the local company is grey itself. */
+	if (Company::IsValidID(_local_company) && Company::Get(_local_company)->colour == Colours::Grey) return Colours::White;
+	return Colours::Grey;
+}
+
+/**
+ * Palette of the uniforms of an owner, see RtsGetOwnerColour().
  * @param owner The owner.
  * @return The palette.
  */
 PaletteID RtsGetOwnerPalette(Owner owner)
 {
 	if (Company::IsValidID(owner)) return GetCompanyPalette(owner);
-	if (owner == RTS_MILITIA_OWNER) return GetColourPalette(Colours::Brown);
-	/* Test enemies: grey, or white if the local company is grey itself. */
-	Colours colour = Colours::Grey;
-	if (Company::IsValidID(_local_company) && Company::Get(_local_company)->colour == Colours::Grey) colour = Colours::White;
-	return GetColourPalette(colour);
+	return GetColourPalette(RtsGetOwnerColour(owner));
 }
 
 /** Height of the attack marker above the centre of the attacked squad, in world pixels. */
@@ -727,6 +739,7 @@ void RtsViewportDrawOverlay(const Viewport &vp)
 		RtsDrawPassengers(vp);
 		RtsDrawCoverMarks(vp);
 	}
+	RtsDrawIcons(vp);
 
 	if (!_rts_box.active) return;
 	Window *w = RtsGetMainWindow();
@@ -765,7 +778,7 @@ static Point RtsScreenToViewport(const Viewport &vp, int x, int y)
 }
 
 /**
- * Find a soldier under a screen position.
+ * Find a soldier under a screen position, or the first soldier of the squad whose icon is there.
  * @param vp The viewport.
  * @param x Screen X.
  * @param y Screen Y.
@@ -774,6 +787,14 @@ static Point RtsScreenToViewport(const Viewport &vp, int x, int y)
  */
 static const Soldier *RtsFindSoldierAt(const Viewport &vp, int x, int y, bool enemy)
 {
+	/* The icons are drawn on top of everything. */
+	if (const Squad *sq = Squad::GetIfValid(RtsFindIconAt(vp, x, y, enemy)); sq != nullptr) {
+		for (SoldierID id : sq->soldiers) {
+			const Soldier *s = Soldier::Get(id);
+			if (s->IsOnMap()) return s;
+		}
+	}
+
 	Point p = RtsScreenToViewport(vp, x, y);
 	/* Soldiers are tiny: be generous with the click area, more so when zoomed out. */
 	int margin = ScaleByZoom(3, vp.zoom);
@@ -910,10 +931,12 @@ bool RtsHandleViewportClick(const Viewport &vp, int x, int y)
 {
 	if (!RtsControlsAvailable()) return false;
 
-	/* The flags are drawn on top of everything. */
-	if (const TownID town = RtsFindTownFlagAt(vp, x, y); town != TownID::Invalid()) {
-		ShowRtsTownWindow(town);
-		return true;
+	/* The flags are drawn on top of everything but the icons. */
+	if (RtsFindIconAt(vp, x, y, false) == SquadID::Invalid()) {
+		if (const TownID town = RtsFindTownFlagAt(vp, x, y); town != TownID::Invalid()) {
+			ShowRtsTownWindow(town);
+			return true;
+		}
 	}
 
 	const Soldier *s = RtsFindSoldierAt(vp, x, y, false);
@@ -964,7 +987,7 @@ void RtsViewportClickNotHandled(const Viewport &vp, int x, int y)
 	_rts_box.end = { x, y };
 }
 
-/** Select all own squads that have a soldier inside the drag box. */
+/** Select all own squads that have a soldier or their icon inside the drag box. */
 static void RtsSelectInBox()
 {
 	Window *w = RtsGetMainWindow();
@@ -984,6 +1007,10 @@ static void RtsSelectInBox()
 		Point pt = s->screen;
 		pt.y -= 5 * RTS_ZB;
 		if (pt.x >= tl.x && pt.x <= br.x && pt.y >= tl.y && pt.y <= br.y) RtsSelect(sq);
+	}
+	for (SquadID id : RtsFindIconsInBox(vp, rect)) {
+		const Squad *sq = Squad::GetIfValid(id);
+		if (RtsIsOwnSquad(sq)) RtsSelect(sq);
 	}
 }
 

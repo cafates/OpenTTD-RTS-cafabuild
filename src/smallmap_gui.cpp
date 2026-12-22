@@ -32,6 +32,7 @@
 #include "smallmap_gui.h"
 #include "core/enum_type.hpp"
 
+#include "rts/rts_icons.h"
 #include "rts/rts_town.h"
 
 #include "widgets/smallmap_widget.h"
@@ -1128,6 +1129,12 @@ protected:
 
 		/* Draw industry names */
 		if (this->show_ind_names) this->DrawIndustryNames(dpi, map_labels_vertical_padding);
+
+		/* OpenTTD RTS: squads and vehicles, on every kind of map. */
+		for (const RtsIcon *icon : RtsGetIconsInDrawOrder()) {
+			const Point pt = this->RemapTile(TileX(icon->tile), TileY(icon->tile));
+			RtsDrawSmallMapMark(*icon, pt.x - this->subscroll, pt.y);
+		}
 
 		/* Draw map indicators */
 		this->DrawMapIndicators();

@@ -52,6 +52,8 @@ static constexpr uint RTS_CIVILIAN_RUN_FRAME = 5;
 static constexpr uint RTS_CIVILIAN_BODIES = 2;
 /** Number of pictures of a military building: two of the construction site, and the finished building. */
 static constexpr uint RTS_BUILDING_STAGES = 3;
+/** Height of the tip at the bottom of an icon, in pixels of the interface. */
+static constexpr int RTS_ICON_TIP_HEIGHT = 4;
 /** Number of kinds of vehicles. */
 static constexpr uint RTS_VEHICLE_TYPES = to_underlying(RtsUnitType::End) - 1;
 
@@ -99,8 +101,13 @@ static constexpr SpriteID SPR_RTS_VEHICLE_RING = SPR_RTS_WRECK + RTS_VEHICLE_TYP
 static constexpr SpriteID SPR_RTS_TOWN_FLAG = SPR_RTS_VEHICLE_RING + 1;
 /** Military buildings. Add building type * RTS_BUILDING_STAGES + stage. */
 static constexpr SpriteID SPR_RTS_BUILDING = SPR_RTS_TOWN_FLAG + 1;
+/**
+ * Icons above the squads and vehicles, in the size of the interface; the anchor is the tip at the bottom.
+ * Add the weapon for infantry, or RtsWeapon::InfantryEnd + type - 1 for a vehicle.
+ */
+static constexpr SpriteID SPR_RTS_ICON = SPR_RTS_BUILDING + to_underlying(RtsBuildingType::End) * RTS_BUILDING_STAGES;
 /** One after the last sprite of rts.grf. */
-static constexpr SpriteID SPR_RTS_END = SPR_RTS_BUILDING + to_underlying(RtsBuildingType::End) * RTS_BUILDING_STAGES;
+static constexpr SpriteID SPR_RTS_END = SPR_RTS_ICON + to_underlying(RtsWeapon::InfantryEnd) + RTS_VEHICLE_TYPES;
 
 /**
  * Number of a vehicle sprite within its group.
