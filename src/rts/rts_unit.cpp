@@ -70,6 +70,8 @@ static constexpr uint RTS_SQUAD_THINK_INTERVAL = 16;
 static constexpr int RTS_SOLDIER_CATCH_UP_SPEED = 2;
 /** Maximum number of paths planned in one tick, to keep the game loop fast. */
 static constexpr uint RTS_PATHS_PER_TICK = 4;
+/** No more paths are planned in a tick after the path finder looked at this many tiles: one long path on a big map is enough. */
+static constexpr uint64_t RTS_PATH_WORK_PER_TICK = 10000;
 /** The squad faces the first waypoint at least this far away (in RTS units, along X or Y), so short zigzags do not turn the formation. */
 static constexpr int RTS_FACING_LOOKAHEAD = RTS_TILE_UNITS;
 /** A soldier needs to be this far from its spot (in RTS units) before it turns to walk there. */
@@ -89,6 +91,8 @@ static constexpr int RTS_WALK_CHECK_STEP = 32;
 
 /** Paths that may still be planned in the current tick. */
 static uint _rts_path_budget = 0;
+/** Value of RtsGetPathWork() at the start of the current tick. */
+static uint64_t _rts_path_work_start = 0;
 /** Squads that may still choose posts in the current tick. */
 static uint _rts_post_budget = 0;
 
@@ -817,7 +821,7 @@ void Squad::Tick()
 
 	if (this->ride_state != RtsRideState::None && RtsRideTick(this)) return;
 
-	if (this->state == SquadState::NeedPath && _rts_path_budget > 0) {
+	if (this->state == SquadState::NeedPath && _rts_path_budget > 0 && RtsGetPathWork() - _rts_path_work_start < RTS_PATH_WORK_PER_TICK) {
 		_rts_path_budget--;
 		this->PlanPath();
 	}
@@ -1000,6 +1004,7 @@ void Squad::MarkDirty() const
 void RtsGameTick()
 {
 	_rts_path_budget = RTS_PATHS_PER_TICK;
+	_rts_path_work_start = RtsGetPathWork();
 	_rts_post_budget = RTS_POSTS_PER_TICK;
 	RtsCollectMovingVehicles();
 	for (Squad *sq : Squad::Iterate()) {
