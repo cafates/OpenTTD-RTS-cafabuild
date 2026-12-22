@@ -122,14 +122,14 @@ Money RtsGetTownIncome(const RtsTown &t)
 }
 
 /**
- * Where the flag of a town stands: at the northern corner of its centre tile, beside the road.
+ * Where the flag of a town stands: on top of the name of the town, so the houses never hide it.
  * @param town The town, must exist.
- * @return The point in world pixels.
+ * @return The foot of the pole, in viewport coordinates.
  */
 Point RtsGetFlagPoint(TownID town)
 {
-	const TileIndex tile = Town::Get(town)->xy;
-	return { static_cast<int>(TileX(tile) * TILE_SIZE) + 1, static_cast<int>(TileY(tile) * TILE_SIZE) + 1 };
+	const TrackedViewportSign &sign = Town::Get(town)->cache.sign;
+	return { sign.center - 8 * static_cast<int>(ZOOM_BASE), sign.top };
 }
 
 /**
@@ -151,8 +151,7 @@ static void RtsMarkTownDirty(TownID town)
 {
 	const Town *t = Town::GetIfValid(town);
 	if (t == nullptr) return;
-	const Point p = RtsGetFlagPoint(town);
-	const Point pt = RemapCoords(p.x, p.y, GetSlopePixelZ(p.x, p.y));
+	const Point pt = RtsGetFlagPoint(town);
 	constexpr int zb = static_cast<int>(ZOOM_BASE);
 	MarkAllViewportsDirty(pt.x - 20 * zb, pt.y - 44 * zb, pt.x + 24 * zb, pt.y + 4 * zb);
 	t->cache.sign.MarkDirty();
@@ -339,8 +338,10 @@ static void RtsIncomeTick()
 		if (income <= 0) continue;
 		SubtractMoneyFromCompany(t.owner, CommandCost(ExpensesType::Other, -income));
 		if (t.owner == _local_company) {
-			const Point p = RtsGetFlagPoint(town);
-			ShowCostOrIncomeAnimation(p.x, p.y, GetSlopePixelZ(p.x, p.y), -income);
+			const TileIndex tile = Town::Get(town)->xy;
+			const int x = TileX(tile) * TILE_SIZE;
+			const int y = TileY(tile) * TILE_SIZE;
+			ShowCostOrIncomeAnimation(x, y, GetSlopePixelZ(x, y), -income);
 		}
 	}
 }

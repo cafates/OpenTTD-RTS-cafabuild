@@ -82,6 +82,7 @@ static struct {
 	bool active = false; ///< The mouse moved far enough: we are dragging a box.
 	Point start{}; ///< Screen position of the press.
 	Point end{}; ///< Current screen position.
+	Point scroll{}; ///< Position of the main viewport when the box was last drawn.
 } _rts_box;
 
 /** State of a right click that may become a move order. */
@@ -378,26 +379,6 @@ static void RtsAddBuildingsToViewport(int l, int t, int r, int b)
 }
 
 /**
- * Add the flags in the centres of the towns to a part of a viewport that is being drawn. The flags of neutral towns are white.
- * @param l Left of the area, in viewport coordinates.
- * @param t Top of the area.
- * @param r Right of the area.
- * @param b Bottom of the area.
- */
-static void RtsAddTownFlagsToViewport(int l, int t, int r, int b)
-{
-	static const SpriteBounds bounds{{0, 0, 0}, {1, 1, 20}, {}};
-	for (const auto &[town, state] : _rts_towns) {
-		if (!Town::IsValidID(town)) continue;
-		const Point p = RtsGetFlagPoint(town);
-		const int wz = GetSlopePixelZ(p.x, p.y);
-		const Point pt = RemapCoords(p.x, p.y, wz);
-		if (pt.x + 20 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 34 * RTS_ZB > b) continue;
-		AddSortableSpriteToDraw(SPR_RTS_TOWN_FLAG, state.IsNeutral() ? GetColourPalette(Colours::White) : RtsGetOwnerPalette(state.owner), p.x, p.y, wz, bounds);
-	}
-}
-
-/**
  * Add the RTS units to a part of a viewport that is being drawn.
  * @param dpi Area being drawn, in viewport coordinates.
  */
@@ -411,7 +392,6 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	if (!_rts_trenches.empty()) RtsAddTrenchesToViewport(l, t, r, b);
 	if (!_rts_wrecks.empty()) RtsAddWrecksToViewport(l, t, r, b);
 	RtsAddBuildingsToViewport(l, t, r, b);
-	RtsAddTownFlagsToViewport(l, t, r, b);
 
 	/* The box is one world pixel behind the soldier, so it sorts well against buildings. */
 	static const SpriteBounds bounds{{-1, -1, 0}, {2, 2, 10}, {1, 1, 0}};
@@ -602,6 +582,24 @@ static void RtsDrawBar(const Viewport &vp, const Point &pt, int size, uint part,
 }
 
 /**
+ * Draw the flags of the towns above their names. The flags of neutral towns are white.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawTownFlags(const Viewport &vp)
+{
+	if (vp.zoom > ZoomLevel::Out8x) return;
+
+	for (const auto &[town, state] : _rts_towns) {
+		if (!Town::IsValidID(town)) continue;
+		const Point pt = RtsGetFlagPoint(town);
+		if (pt.x + 20 * RTS_ZB < vp.virtual_left || pt.x - 4 * RTS_ZB > vp.virtual_left + vp.virtual_width ||
+				pt.y + 4 * RTS_ZB < vp.virtual_top || pt.y - 34 * RTS_ZB > vp.virtual_top + vp.virtual_height) continue;
+		DrawSprite(SPR_RTS_TOWN_FLAG, state.IsNeutral() ? GetColourPalette(Colours::White) : RtsGetOwnerPalette(state.owner),
+			UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left, UnScaleByZoom(pt.y - vp.virtual_top, vp.zoom) + vp.top, nullptr, vp.zoom);
+	}
+}
+
+/**
  * Draw the state of the buildings and towns: construction or damage, the unit in training of own places, captures.
  * @param vp The viewport being drawn.
  */
@@ -624,9 +622,8 @@ static void RtsDrawPlaceBars(const Viewport &vp)
 
 	for (const auto &[town, t] : _rts_towns) {
 		if (!Town::IsValidID(town)) continue;
-		const Point p = RtsGetFlagPoint(town);
-		Point pt = RemapCoords(p.x, p.y, GetSlopePixelZ(p.x, p.y));
-		pt.x += 6 * RTS_ZB;
+		Point pt = RtsGetFlagPoint(town);
+		pt.x += 8 * RTS_ZB;
 		if (t.progress_capture > 0 && Company::IsValidID(t.captor)) {
 			RtsDrawBar(vp, { pt.x, pt.y - 38 * RTS_ZB }, 28, t.progress_capture, RTS_CAPTURE_WORK, GetColourGradient(_company_colours[t.captor], Shade::Light));
 		}
@@ -723,6 +720,7 @@ static void RtsDrawCoverMarks(const Viewport &vp)
 void RtsViewportDrawOverlay(const Viewport &vp)
 {
 	RtsEffectsDrawOverlay(vp);
+	RtsDrawTownFlags(vp);
 	RtsDrawPlaceBars(vp);
 	if (Soldier::GetNumItems() != 0) {
 		RtsDrawHealthBars(vp);
@@ -895,8 +893,7 @@ static TownID RtsFindTownFlagAt(const Viewport &vp, int x, int y)
 	const int margin = ScaleByZoom(4, vp.zoom);
 	for (const auto &[town, t] : _rts_towns) {
 		if (!Town::IsValidID(town)) continue;
-		const Point f = RtsGetFlagPoint(town);
-		const Point pt = RemapCoords(f.x, f.y, GetSlopePixelZ(f.x, f.y));
+		const Point pt = RtsGetFlagPoint(town);
 		if (p.x >= pt.x - 2 * RTS_ZB - margin && p.x <= pt.x + 18 * RTS_ZB + margin && p.y >= pt.y - 32 * RTS_ZB - margin && p.y <= pt.y + RTS_ZB + margin) return town;
 	}
 	return TownID::Invalid();
@@ -913,6 +910,12 @@ bool RtsHandleViewportClick(const Viewport &vp, int x, int y)
 {
 	if (!RtsControlsAvailable()) return false;
 
+	/* The flags are drawn on top of everything. */
+	if (const TownID town = RtsFindTownFlagAt(vp, x, y); town != TownID::Invalid()) {
+		ShowRtsTownWindow(town);
+		return true;
+	}
+
 	const Soldier *s = RtsFindSoldierAt(vp, x, y, false);
 	/* A click on a pillbox selects the squad inside, a second one opens the window of the pillbox. */
 	const RtsBuilding *b = s == nullptr || s->in_bunker ? RtsFindBuildingAt(vp, x, y) : nullptr;
@@ -922,13 +925,8 @@ bool RtsHandleViewportClick(const Viewport &vp, int x, int y)
 		if (RtsIsOwnSquad(garrison)) sq = garrison;
 	}
 	if (sq == nullptr || (b != nullptr && !_shift_pressed && RtsIsSquadSelected(sq->index))) {
-		if (b != nullptr) {
-			ShowRtsBuildingWindow(b->index);
-			return true;
-		}
-		const TownID town = RtsFindTownFlagAt(vp, x, y);
-		if (town == TownID::Invalid()) return false;
-		ShowRtsTownWindow(town);
+		if (b == nullptr) return false;
+		ShowRtsBuildingWindow(b->index);
 		return true;
 	}
 
@@ -1203,6 +1201,12 @@ EventState RtsHandleMouseLoop()
 				std::abs(_cursor.pos.y - _rts_box.start.y) > RTS_DRAG_THRESHOLD)) {
 			_rts_box.active = true;
 		}
+		if (const Window *w = RtsGetMainWindow(); _rts_box.active && w != nullptr && w->viewport != nullptr) {
+			/* Scrolling moves the old lines of the box with the map. */
+			const Point scroll{ w->viewport->virtual_left, w->viewport->virtual_top };
+			if (scroll != _rts_box.scroll) w->SetDirty();
+			_rts_box.scroll = scroll;
+		}
 		if (_rts_box.active && (_cursor.pos.x != _rts_box.end.x || _cursor.pos.y != _rts_box.end.y)) {
 			RtsMarkBoxDirty();
 			_rts_box.end = _cursor.pos;
@@ -1213,7 +1217,7 @@ EventState RtsHandleMouseLoop()
 
 	/* Left button released. */
 	if (_rts_box.active) {
-		RtsMarkBoxDirty();
+		if (const Window *w = RtsGetMainWindow(); w != nullptr) w->SetDirty();
 		RtsSelectInBox();
 	} else if (!_shift_pressed) {
 		RtsClearSelection();
