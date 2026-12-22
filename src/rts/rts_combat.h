@@ -28,13 +28,22 @@ struct RtsWeaponInfo {
 	uint8_t damage_max; ///< Largest damage of a hit.
 	uint16_t spread; ///< Largest aiming error of a standing soldier: sideways miss per 1024 RTS units of distance.
 	uint16_t moving_spread; ///< Largest aiming error of a walking soldier.
+	uint8_t penetration; ///< How thick armour of vehicles it pierces (see RtsVehicleInfo).
+	uint16_t splash_radius; ///< Explosive weapons: how far the explosion hurts people, in RTS units; 0 for bullets.
+	uint8_t splash_damage; ///< Explosive weapons: damage in the middle of the explosion.
+
+	/** @return Does it shoot explosives instead of bullets? */
+	constexpr bool IsExplosive() const { return this->splash_radius != 0; }
 };
 
 const RtsWeaponInfo &RtsGetWeaponInfo(RtsWeapon weapon);
 std::optional<RtsWeapon> RtsParseWeapon(std::string_view name);
 
 void RtsSoldierCombatTick(Squad *sq, Soldier *s);
+void RtsVehicleCombatTick(Squad *sq, Soldier *v);
 void RtsRemoveDeadSoldiers();
+bool RtsCanHurtUnit(const Squad *sq, RtsUnitType type);
+int RtsTargetReluctance(const Squad *sq, RtsUnitType type);
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s);
 void RtsSquadFollowFireOrder(Squad *sq);
 

@@ -28,6 +28,9 @@ enum class RtsEffectType : uint8_t {
 	BloodPool, ///< Blood on the ground under a body.
 	Body, ///< A soldier falls and lies on the ground.
 	Tracer, ///< A bullet flying.
+	Explosion, ///< A shell or rocket blows up.
+	BigExplosion, ///< A vehicle blows up.
+	Smoke, ///< Smoke rising from a wreck.
 };
 
 void RtsAddTracer(int32_t x1, int32_t y1, int32_t x2, int32_t y2);

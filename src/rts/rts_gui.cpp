@@ -13,7 +13,9 @@
  *  - left drag on the map: select all own squads in the box (Shift: add);
  *  - left click on empty land: clear the selection;
  *  - right click (without dragging): send the selected squads there;
- *  - right click on an enemy soldier: the selected squads attack his squad;
+ *  - right click on an enemy soldier or vehicle: the selected squads attack it;
+ *  - right click on an own armoured personnel carrier: a selected squad gets in;
+ *  - U, or right click on the carrier when only it is selected: the squad inside gets out;
  *  - Shift + right click on a civilian or a house: the selected squads shoot at it on purpose.
  *    Dragging with the right button still scrolls the map as usual, but only once the
  *    mouse moved a few pixels: a shaky click does not move the map and still gives the order.
@@ -37,6 +39,7 @@
 #include "rts_gui.h"
 #include "rts_civilian.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 #include "rts_cmd.h"
 #include "rts_cover.h"
 #include "rts_pathfind.h"
@@ -283,6 +286,51 @@ static void RtsAddTrenchesToViewport(int l, int t, int r, int b)
 	}
 }
 
+/** The box of vehicles for sorting: a bit smaller than the picture, so it sorts well against people next to it. */
+static const SpriteBounds _rts_vehicle_bounds{{-4, -4, 0}, {8, 8, 8}, {4, 4, 0}};
+
+/**
+ * Add the burnt out vehicles to a part of a viewport that is being drawn.
+ * @param l Left of the area, in viewport coordinates.
+ * @param t Top of the area.
+ * @param r Right of the area.
+ * @param b Bottom of the area.
+ */
+static void RtsAddWrecksToViewport(int l, int t, int r, int b)
+{
+	for (const RtsWreck &w : _rts_wrecks) {
+		const int32_t height = RtsGroundHeight(w.x, w.y);
+		const Point pt = RtsToScreen(w.x, w.y, height);
+		if (pt.x + 22 * RTS_ZB < l || pt.x - 22 * RTS_ZB > r || pt.y + 14 * RTS_ZB < t || pt.y - 24 * RTS_ZB > b) continue;
+		AddSortableSpriteToDraw(SPR_RTS_WRECK + RtsVehicleSprite(w.type, w.direction), PAL_NONE, w.x / RTS_SUBPIXELS, w.y / RTS_SUBPIXELS, height / RTS_SUBPIXELS, _rts_vehicle_bounds);
+	}
+}
+
+/**
+ * Add a vehicle to a viewport that is being drawn: the hull and the turret on it.
+ * @param v The vehicle.
+ * @param sq Its squad.
+ */
+static void RtsAddVehicleToViewport(const Soldier *v, const Squad *sq)
+{
+	const PaletteID pal = RtsGetOwnerPalette(sq->owner);
+	const int wx = v->WorldX();
+	const int wy = v->WorldY();
+	const Point base = RemapCoords(wx, wy, v->z);
+	const Point shift = { v->screen.x - base.x, v->screen.y - base.y };
+
+	/* The turret does not sit in the middle of every hull. */
+	const Point hull = RtsDirectionVector(v->direction);
+	const int offset = RtsGetVehicleInfo(v->type).turret_offset;
+	const Point turret = RtsToScreen(hull.x * offset / 256, hull.y * offset / 256, 0);
+
+	StartSpriteCombine();
+	if (RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index)) AddSortableSpriteToDrawShifted(SPR_RTS_VEHICLE_RING, PAL_NONE, wx, wy, v->z, _rts_vehicle_bounds, shift);
+	AddSortableSpriteToDrawShifted(SPR_RTS_HULL + RtsVehicleSprite(v->type, v->direction), pal, wx, wy, v->z, _rts_vehicle_bounds, shift);
+	AddSortableSpriteToDrawShifted(SPR_RTS_TURRET + RtsVehicleSprite(v->type, v->turret), pal, wx, wy, v->z, _rts_vehicle_bounds, { shift.x + turret.x, shift.y + turret.y });
+	EndSpriteCombine();
+}
+
 /**
  * Add the RTS units to a part of a viewport that is being drawn.
  * @param dpi Area being drawn, in viewport coordinates.
@@ -295,6 +343,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	const int b = dpi->top + dpi->height;
 
 	if (!_rts_trenches.empty()) RtsAddTrenchesToViewport(l, t, r, b);
+	if (!_rts_wrecks.empty()) RtsAddWrecksToViewport(l, t, r, b);
 
 	if (Soldier::GetNumItems() == 0) {
 		RtsEffectsAddToViewport(dpi);
@@ -328,10 +377,14 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	}
 
 	for (const Soldier *s : Soldier::Iterate()) {
-		if (s->coord.right < l || s->coord.left > r || s->coord.bottom < t || s->coord.top > b) continue;
+		if (s->aboard || s->coord.right < l || s->coord.left > r || s->coord.bottom < t || s->coord.top > b) continue;
 
 		const Squad *sq = Squad::GetIfValid(s->squad);
 		if (sq == nullptr) continue;
+		if (s->IsVehicle()) {
+			RtsAddVehicleToViewport(s, sq);
+			continue;
+		}
 
 		uint frame = s->moving ? 1 + (s->anim / 4) % RTS_SOLDIER_WALK_FRAMES : 0;
 		Direction dir = s->direction;
@@ -435,21 +488,53 @@ static void RtsDrawHealthBars(const Viewport &vp)
 	/* Too small to read when zoomed out far. */
 	if (vp.zoom > ZoomLevel::Out2x) return;
 
-	const int width = UnScaleByZoom(8 * RTS_ZB, vp.zoom);
 	const int height = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
-	const int above = 14 * RTS_ZB;
 	for (const Soldier *s : Soldier::Iterate()) {
-		if (s->hp >= RTS_SOLDIER_HP || !s->IsAlive()) continue;
+		const uint max_hp = RtsUnitMaxHp(s->type);
+		if (s->hp >= max_hp || !s->IsOnMap()) continue;
+		const int width = UnScaleByZoom((s->IsVehicle() ? 18 : 8) * RTS_ZB, vp.zoom);
+		const int above = (s->IsVehicle() ? 21 : 14) * RTS_ZB;
 		const Point &pt = s->screen;
 		if (pt.x < vp.virtual_left - 8 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 8 * RTS_ZB ||
 				pt.y < vp.virtual_top || pt.y - above > vp.virtual_top + vp.virtual_height) continue;
 
 		int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - width / 2;
 		int top = UnScaleByZoom(pt.y - above - vp.virtual_top, vp.zoom) + vp.top;
-		int filled = std::max(1, width * s->hp / RTS_SOLDIER_HP);
-		PixelColour colour = s->hp > RTS_SOLDIER_HP / 2 ? PC_GREEN : (s->hp > RTS_SOLDIER_HP / 4 ? PC_YELLOW : PC_RED);
+		int filled = std::max(1, width * s->hp / static_cast<int>(max_hp));
+		PixelColour colour = s->hp > max_hp / 2 ? PC_GREEN : (s->hp > max_hp / 4 ? PC_YELLOW : PC_RED);
 		GfxFillRect(left - 1, top - 1, left + width, top + height, PC_BLACK);
 		GfxFillRect(left, top, left + filled - 1, top + height - 1, colour);
+	}
+}
+
+/**
+ * Draw the passengers of the carriers of the local company: a white pip per soldier above the vehicle.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawPassengers(const Viewport &vp)
+{
+	if (vp.zoom > ZoomLevel::Out2x) return;
+
+	constexpr int PER_ROW = 6;
+	const int pip = std::max(1, UnScaleByZoom(2 * RTS_ZB, vp.zoom));
+	const int gap = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
+	for (const Squad *sq : Squad::Iterate()) {
+		if (!sq->IsAboard() || !RtsIsOwnSquad(sq)) continue;
+		const Squad *c = Squad::GetIfValid(sq->carrier);
+		if (c == nullptr || c->soldiers.empty()) continue;
+		const Point &pt = Soldier::Get(c->soldiers.front())->screen;
+		if (pt.x < vp.virtual_left - 24 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 24 * RTS_ZB ||
+				pt.y < vp.virtual_top || pt.y - 32 * RTS_ZB > vp.virtual_top + vp.virtual_height) continue;
+
+		const int count = static_cast<int>(sq->soldiers.size());
+		for (int i = 0; i < count; i++) {
+			const int row = i / PER_ROW;
+			const int in_row = std::min(PER_ROW, count - row * PER_ROW);
+			const int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - (in_row * (pip + gap) - gap) / 2 + (i % PER_ROW) * (pip + gap);
+			const int top = UnScaleByZoom(pt.y - 25 * RTS_ZB - vp.virtual_top, vp.zoom) + vp.top - row * (pip + gap);
+			GfxFillRect(left - 1, top - 1, left + pip, top + pip, PC_BLACK);
+			GfxFillRect(left, top, left + pip - 1, top + pip - 1, PC_WHITE);
+		}
 	}
 }
 
@@ -467,7 +552,7 @@ static void RtsDrawCoverMarks(const Viewport &vp)
 	const int above = 17 * RTS_ZB;
 	for (SquadID id : _rts_selection) {
 		const Squad *sq = Squad::GetIfValid(id);
-		if (!RtsIsOwnSquad(sq)) continue;
+		if (!RtsIsOwnSquad(sq) || sq->IsVehicle()) continue;
 		int32_t tx;
 		int32_t ty;
 		sq->GetThreatPoint(tx, ty);
@@ -503,6 +588,7 @@ void RtsViewportDrawOverlay(const Viewport &vp)
 	RtsEffectsDrawOverlay(vp);
 	if (Soldier::GetNumItems() != 0) {
 		RtsDrawHealthBars(vp);
+		RtsDrawPassengers(vp);
 		RtsDrawCoverMarks(vp);
 	}
 
@@ -560,14 +646,15 @@ static const Soldier *RtsFindSoldierAt(const Viewport &vp, int x, int y, bool en
 	int best_dist = INT_MAX;
 	for (const Soldier *s : Soldier::Iterate()) {
 		const Squad *sq = Squad::GetIfValid(s->squad);
-		if (sq == nullptr || !s->IsAlive()) continue;
+		if (sq == nullptr || !s->IsOnMap()) continue;
 		if (enemy ? !RtsAreEnemies(_local_company, sq->owner) : !RtsIsOwnSquad(sq)) continue;
 
 		const Point &pt = s->screen;
-		int left = pt.x - 3 * RTS_ZB - margin;
-		int right = pt.x + 4 * RTS_ZB + margin;
-		int top = pt.y - 12 * RTS_ZB - margin;
-		int bottom = pt.y + 1 * RTS_ZB + margin;
+		const bool vehicle = s->IsVehicle();
+		int left = pt.x - (vehicle ? 11 : 3) * RTS_ZB - margin;
+		int right = pt.x + (vehicle ? 11 : 4) * RTS_ZB + margin;
+		int top = pt.y - (vehicle ? 14 : 12) * RTS_ZB - margin;
+		int bottom = pt.y + (vehicle ? 6 : 1) * RTS_ZB + margin;
 		if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue;
 
 		int dist = std::abs(p.x - pt.x) + std::abs(p.y - (pt.y - 6 * RTS_ZB));
@@ -698,13 +785,44 @@ static void RtsSelectInBox()
 	if (!_shift_pressed) RtsClearSelection();
 	for (const Soldier *s : Soldier::Iterate()) {
 		const Squad *sq = Squad::GetIfValid(s->squad);
-		if (!RtsIsOwnSquad(sq)) continue;
+		if (!RtsIsOwnSquad(sq) || s->aboard) continue;
 
 		/* Test the middle of the soldier's body. */
 		Point pt = s->screen;
 		pt.y -= 5 * RTS_ZB;
 		if (pt.x >= tl.x && pt.x <= br.x && pt.y >= tl.y && pt.y <= br.y) RtsSelect(sq);
 	}
+}
+
+/**
+ * Right click on an own carrier: a selected squad gets in. More squads get into the other selected carriers.
+ * Without a selected squad, the clicked carrier lets its squad out if it is selected itself.
+ * @param carrier The clicked carrier.
+ * @param squads The selected squads.
+ * @return \c true if the click was an order for the carrier.
+ */
+static bool RtsOrderCarrier(const Squad *carrier, const std::vector<SquadID> &squads)
+{
+	std::vector<const Squad *> infantry;
+	std::vector<const Squad *> carriers = { carrier };
+	for (SquadID id : squads) {
+		const Squad *sq = Squad::Get(id);
+		if (!sq->IsVehicle()) {
+			infantry.push_back(sq);
+		} else if (sq != carrier && RtsGetVehicleInfo(sq->type).capacity > 0 && RtsIsCarrierFree(sq, nullptr)) {
+			carriers.push_back(sq);
+		}
+	}
+
+	if (infantry.empty()) {
+		if (squads.size() != 1 || squads.front() != carrier->index || RtsGetPassengers(carrier) == nullptr) return false;
+		Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, carrier->index);
+		return true;
+	}
+	for (size_t i = 0; i < infantry.size() && i < carriers.size(); i++) {
+		Command<Commands::RtsBoard>::Post(STR_ERROR_RTS_CAN_T_BOARD, infantry[i]->index, carriers[i]->index);
+	}
+	return true;
 }
 
 /**
@@ -720,6 +838,10 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 		if (RtsIsOwnSquad(Squad::GetIfValid(id))) squads.push_back(id);
 	}
 	if (squads.empty()) return;
+
+	/* Clicked on an own carrier: get in or out. */
+	const Soldier *own = RtsFindSoldierAt(vp, x, y, false);
+	if (own != nullptr && RtsGetVehicleInfo(own->type).capacity > 0 && RtsOrderCarrier(Squad::Get(own->squad), squads)) return;
 
 	/* Clicked on an enemy: attack his squad. */
 	const Soldier *enemy = RtsFindSoldierAt(vp, x, y, true);
@@ -772,17 +894,25 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 
 /**
  * A key was pressed and no window wanted it. Orders for the selected squads:
- * D digs a trench where the squad stands.
+ * D digs a trench where the squad stands, U lets the squad out of a carrier.
  * @param keycode The key code, with modifiers.
  * @return EventState::Handled if the key was used.
  */
 EventState RtsHandleKeypress(uint16_t keycode)
 {
-	if (keycode != 'D' || !RtsControlsAvailable()) return EventState::NotHandled;
+	if ((keycode != 'D' && keycode != 'U') || !RtsControlsAvailable()) return EventState::NotHandled;
 
 	bool any = false;
 	for (SquadID id : _rts_selection) {
-		if (!RtsIsOwnSquad(Squad::GetIfValid(id))) continue;
+		const Squad *sq = Squad::GetIfValid(id);
+		if (!RtsIsOwnSquad(sq)) continue;
+		if (keycode == 'U') {
+			if (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr) continue;
+			Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, id);
+			any = true;
+			continue;
+		}
+		if (sq->IsVehicle()) continue;
 		Command<Commands::RtsDigTrench>::Post(STR_ERROR_RTS_CAN_T_DIG, id);
 		any = true;
 	}

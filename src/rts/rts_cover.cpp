@@ -34,6 +34,7 @@
 #include "../viewport_func.h"
 #include "rts_cover.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 
 #include "../safeguards.h"
 
@@ -197,6 +198,9 @@ RtsCoverInfo RtsGetCover(int32_t x, int32_t y, int32_t sx, int32_t sy)
 {
 	const TileIndex own = RtsTileAt(x, y);
 	if (RtsIsInTrench(x, y)) return { RtsCover::Trench, own };
+
+	/* Behind a burnt out vehicle: as good as a house. */
+	if (!_rts_wrecks.empty() && RtsIsBehindWreck(x, y, sx, sy)) return { RtsCover::Building, INVALID_TILE };
 
 	RtsCoverInfo best;
 	if (IsTileType(own, TileType::Trees)) best = { RtsCover::Trees, own };

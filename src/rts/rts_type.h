@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file rts_type.h Basic types of the RTS units (squads and soldiers). */
+/** @file rts_type.h Basic types of the RTS units (squads, soldiers and military vehicles). */
 
 #ifndef RTS_TYPE_H
 #define RTS_TYPE_H
@@ -26,6 +26,15 @@ using CivilianID = PoolID<uint16_t, struct CivilianIDTag, 64000, 0xFFFF>;
 struct Squad;
 struct Soldier;
 struct Civilian;
+
+/** Kinds of units: a squad of infantry, or a single vehicle. */
+enum class RtsUnitType : uint8_t {
+	Infantry = 0, ///< A squad of soldiers.
+	Tank = 1, ///< Tank: thick armour, a gun and a machine gun; flattens trees and runs over people.
+	ArmouredCar = 2, ///< Armoured car: fast on roads, thin armour, a machine gun.
+	Apc = 3, ///< Armoured personnel carrier: carries a squad, thin armour, a machine gun.
+	End, ///< End marker.
+};
 
 /**
  * Units have their own fixed point coordinates: 1/16 of a world pixel.
@@ -50,11 +59,15 @@ static constexpr uint8_t RTS_SOLDIER_HP = 100;
  */
 static constexpr Owner RTS_HOSTILE_OWNER = OWNER_NONE;
 
-/** Weapon of a squad. All soldiers of a squad carry the same weapon. */
+/** Weapon of a squad. All soldiers of a squad carry the same weapon; for a vehicle it is the main weapon. */
 enum class RtsWeapon : uint8_t {
 	Rifle = 0, ///< Rifles: medium range, slow aimed fire.
 	Smg = 1, ///< Submachine guns: short range, bursts.
 	MachineGun = 2, ///< Machine guns: long range, long bursts, poor accuracy on the move.
+	Launcher = 3, ///< Rocket launchers: short range, slow, the infantry weapon against vehicles.
+	InfantryEnd, ///< Number of infantry weapons; the weapons after it belong to vehicles.
+	TankGun = InfantryEnd, ///< Gun of a tank: explosive shells.
+	VehicleMg, ///< Machine gun of a vehicle.
 	End, ///< End marker.
 };
 

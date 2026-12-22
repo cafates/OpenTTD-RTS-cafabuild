@@ -22,7 +22,8 @@ using SoldierPool = Pool<Soldier, SoldierID, 64>;
 extern SoldierPool _soldier_pool;
 
 /**
- * A single soldier. Soldiers always belong to a squad; orders are given to the squad.
+ * A single soldier, or a vehicle (which is the only member of its squad, see rts_vehicle.h).
+ * Soldiers always belong to a squad; orders are given to the squad.
  *
  * Everything above the "drawing cache" line is part of the simulation: it is saved,
  * included in the network sync check, and changed only from the game loop or commands.
@@ -33,7 +34,7 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	Direction direction = Direction::S; ///< Where the soldier looks.
 	int32_t x = 0; ///< X position in RTS units.
 	int32_t y = 0; ///< Y position in RTS units.
-	uint8_t hp = RTS_SOLDIER_HP; ///< Hit points; the soldier dies at 0.
+	uint16_t hp = RTS_SOLDIER_HP; ///< Hit points; the soldier dies at 0.
 	uint8_t burst_left = 0; ///< Shots left in the current burst.
 	uint16_t cooldown = 0; ///< Ticks until the soldier may shoot again.
 	SoldierID target = SoldierID::Invalid(); ///< The enemy soldier this soldier shoots at.
@@ -41,6 +42,15 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	bool has_post = false; ///< Does the soldier have a post of his own (see Squad::ChoosePosts())? Only used while the squad stands.
 	int32_t post_x = 0; ///< X of the post in RTS units.
 	int32_t post_y = 0; ///< Y of the post in RTS units.
+	Direction turret = Direction::S; ///< Vehicle: where the turret points.
+	uint8_t turn_wait = 0; ///< Vehicle: ticks until the hull can turn again.
+	uint8_t turret_wait = 0; ///< Vehicle: ticks until the turret can turn again.
+	uint8_t second_burst = 0; ///< Vehicle: shots left in the current burst of the second weapon.
+	uint16_t second_cooldown = 0; ///< Vehicle: ticks until the second weapon may shoot again.
+
+	/* Copies of the state of the squad, for speed: not saved, restored after loading. */
+	RtsUnitType type = RtsUnitType::Infantry; ///< Same as Squad::type.
+	bool aboard = false; ///< Is he inside a carrier (see Squad::carrier)?
 
 	/* Drawing cache: not saved, not part of the simulation. */
 	int32_t z = 0; ///< Height of the ground below the soldier, in whole world pixels (for sorting against other sprites).
@@ -62,6 +72,10 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	inline int WorldY() const { return this->y / RTS_SUBPIXELS; }
 	/** @return Is the soldier alive? Soldiers killed in this tick are removed at its end. */
 	inline bool IsAlive() const { return this->hp > 0; }
+	/** @return Can the soldier be seen and hit (alive and not inside a carrier)? */
+	inline bool IsOnMap() const { return this->IsAlive() && !this->aboard; }
+	/** @return Is it a vehicle? */
+	inline bool IsVehicle() const { return this->type != RtsUnitType::Infantry; }
 	TileIndex GetTile() const;
 
 	void Step(int32_t tx, int32_t ty, int speed);
@@ -69,7 +83,7 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	void MarkDirty() const;
 };
 
-/** A squad: a group of soldiers that is selected and ordered as one. */
+/** A squad: a group of soldiers that is selected and ordered as one, or a single vehicle. */
 struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	CompanyID owner = CompanyID::Invalid(); ///< The company that owns the squad, or #RTS_HOSTILE_OWNER.
 	RtsWeapon weapon = RtsWeapon::Rifle; ///< The weapon of all soldiers of the squad.
@@ -91,12 +105,20 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	bool need_posts = false; ///< The soldiers need new posts (see ChoosePosts()) as soon as possible.
 	std::vector<TileIndex> dig_tiles{}; ///< Tiles of the trench the squad was ordered to dig; empty when it does not dig.
 	Direction dig_facing = Direction::NE; ///< Where the squad looked when it was ordered to dig; the trench runs across it.
+	RtsUnitType type = RtsUnitType::Infantry; ///< Infantry, or a kind of vehicle.
+	SquadID carrier = SquadID::Invalid(); ///< The carrier the squad is in; such a squad is not on the map.
+	SquadID board = SquadID::Invalid(); ///< The carrier the squad was ordered to get into.
+	uint8_t board_wait = 0; ///< Ticks the squad has been waiting next to that carrier for all its soldiers.
 
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
 		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), weapon(weapon), x(x), y(y), seg_x(x), seg_y(y) {}
 	~Squad();
 
+	/** @return Is it a vehicle? */
+	inline bool IsVehicle() const { return this->type != RtsUnitType::Infantry; }
+	/** @return Is the squad inside a carrier? */
+	inline bool IsAboard() const { return this->carrier != SquadID::Invalid(); }
 	TileIndex GetTile() const;
 	Point GetFormationSpot(uint slot) const;
 	Point GetWalkableFormationSpot(uint slot) const;
@@ -105,12 +127,18 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	void GetThreatPoint(int32_t &tx, int32_t &ty) const;
 	void Tick();
 	void Stop();
+	void ClearOrders();
+	void GoTo(TileIndex tile);
+	void RideAlong();
 	void ClearPosts();
 	void MarkDirty() const;
 
 private:
 	void PlanPath();
-	void Advance();
+	void Advance(int remaining);
+	void VehicleTick();
+	void GetAboard();
+	void FollowBoardOrder();
 	void UpdateFacing();
 	void UpdateEnemy();
 	void FollowTarget();

@@ -36,6 +36,7 @@
 #include "rts_effects.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
+#include "rts_vehicle.h"
 
 #include "../safeguards.h"
 
@@ -334,10 +335,17 @@ void Soldier::UpdateDrawCache()
 	/* Generous box around the sprite: soldier, health bar and cover marks above the head, selection ring below the feet. */
 	const Point &pt = this->screen;
 	Rect r;
-	r.left = pt.x - 8 * RTS_ZB;
-	r.right = pt.x + 8 * RTS_ZB;
-	r.top = pt.y - 19 * RTS_ZB;
-	r.bottom = pt.y + 5 * RTS_ZB;
+	if (this->IsVehicle()) {
+		r.left = pt.x - 24 * RTS_ZB;
+		r.right = pt.x + 24 * RTS_ZB;
+		r.top = pt.y - 32 * RTS_ZB;
+		r.bottom = pt.y + 14 * RTS_ZB;
+	} else {
+		r.left = pt.x - 8 * RTS_ZB;
+		r.right = pt.x + 8 * RTS_ZB;
+		r.top = pt.y - 19 * RTS_ZB;
+		r.bottom = pt.y + 5 * RTS_ZB;
+	}
 
 	if (r.left != this->coord.left || r.top != this->coord.top) {
 		this->MarkDirty();
@@ -365,6 +373,9 @@ Squad::~Squad()
 	RtsDeselectSquad(this->index);
 	if (CleaningPool()) return;
 
+	/* Nobody disappears with a carrier. */
+	if (this->IsVehicle()) RtsLetPassengersOut(this);
+
 	for (SoldierID id : this->soldiers) {
 		delete Soldier::GetIfValid(id);
 	}
@@ -376,6 +387,7 @@ Squad::~Squad()
 			sq->target = SquadID::Invalid();
 		}
 		if (sq->enemy == this->index) sq->enemy = SquadID::Invalid();
+		if (sq->board == this->index) sq->board = SquadID::Invalid();
 	}
 }
 
@@ -463,9 +475,9 @@ void Squad::PlanPath()
 	if (goal == INVALID_TILE) goal = this->dest;
 
 	this->ClearPosts();
-	this->path = RtsFindPath(from, goal);
+	this->path = RtsFindPath(from, goal, this->type);
 	if (this->path.empty()) this->path.push_back(from); // Already there: just line up on the tile centre.
-	RtsSmoothPath(this->x, this->y, this->path);
+	RtsSmoothPath(this->x, this->y, this->path, this->type);
 	this->path_pos = 0;
 	this->seg_x = this->x;
 	this->seg_y = this->y;
@@ -495,11 +507,10 @@ void Squad::UpdateFacing()
  * Walk the anchor along the path. Each piece of the path is a straight line: the position is
  * computed from the start of the piece and the distance walked on it, so rounding errors do
  * not pile up and the squad does not drift off the line.
+ * @param remaining Distance to walk in this tick, in RTS units.
  */
-void Squad::Advance()
+void Squad::Advance(int remaining)
 {
-	int remaining = RtsWalkSpeed(this->GetTile());
-
 	this->UpdateFacing();
 
 	while (remaining > 0 && this->path_pos < this->path.size()) {
@@ -547,6 +558,31 @@ void Squad::Advance()
 		/* Arrived. */
 		this->Stop();
 	}
+}
+
+/** Forget all orders except the walk itself. Call RtsOnSquadOrderChanged() before and after. */
+void Squad::ClearOrders()
+{
+	this->target = SquadID::Invalid();
+	this->fire_civ = CivilianID::Invalid();
+	this->fire_tile = INVALID_TILE;
+	this->dig_tiles.clear();
+	this->board = SquadID::Invalid();
+	this->board_wait = 0;
+}
+
+/**
+ * Start walking to a tile, without changing the other orders.
+ * @param tile The tile.
+ */
+void Squad::GoTo(TileIndex tile)
+{
+	RtsOnSquadOrderChanged(this);
+	this->dest = tile;
+	this->path.clear();
+	this->path_pos = 0;
+	this->state = SquadState::NeedPath;
+	RtsOnSquadOrderChanged(this);
 }
 
 /** Stop walking: forget the path and the destination. An attack order stays. */
@@ -622,6 +658,9 @@ Point Squad::GetDigSpot(uint slot) const
 Point Squad::GetSoldierSpot(const Soldier *s) const
 {
 	if (this->state == SquadState::Idle) {
+		/* Next to the carrier: everybody to the door. */
+		const Squad *c = Squad::GetIfValid(this->board);
+		if (c != nullptr && this->board_wait > 0) return { c->x, c->y };
 		if (!this->dig_tiles.empty()) return this->GetDigSpot(s->slot);
 		if (s->has_post) return { s->post_x, s->post_y };
 	}
@@ -649,6 +688,12 @@ void Squad::UpdateEnemy()
 	const SquadID old_enemy = this->enemy;
 
 	const Squad *t = Squad::GetIfValid(this->target);
+	if (t != nullptr && t->IsAboard()) {
+		/* The target got into a carrier: attack the carrier. */
+		t = Squad::GetIfValid(t->carrier);
+		if (t != nullptr && !RtsCanHurtUnit(this, t->type)) t = nullptr;
+		if (t != nullptr) this->target = t->index;
+	}
 	if (t != nullptr && !RtsAreEnemies(this->owner, t->owner)) t = nullptr;
 	if (t == nullptr && this->target != SquadID::Invalid()) {
 		RtsOnSquadOrderChanged(this);
@@ -663,17 +708,19 @@ void Squad::UpdateEnemy()
 		this->enemy = t->index;
 	} else {
 		const Squad *e = Squad::GetIfValid(this->enemy);
-		bool valid = e != nullptr && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
+		bool valid = e != nullptr && !e->IsAboard() && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
 		if (!valid || (TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL == 0) {
-			/* Look for the nearest enemy squad. */
+			/* Look for the nearest enemy squad. Enemies the weapon is not made for count as further away. */
 			const Squad *best = nullptr;
-			int64_t best_dist = valid ? RtsDistanceSquared(this->x, this->y, e->x, e->y) : acquire * acquire + 1;
+			int64_t best_score = valid ? RtsDistanceSquared(this->x, this->y, e->x, e->y) * RtsTargetReluctance(this, e->type) : INT64_MAX;
 			for (const Squad *o : Squad::Iterate()) {
-				if (!RtsAreEnemies(this->owner, o->owner)) continue;
-				int64_t d = RtsDistanceSquared(this->x, this->y, o->x, o->y);
-				if (d < best_dist) {
+				if (o->IsAboard() || !RtsAreEnemies(this->owner, o->owner)) continue;
+				const int64_t d = RtsDistanceSquared(this->x, this->y, o->x, o->y);
+				if (d > acquire * acquire) continue;
+				const int64_t score = d * RtsTargetReluctance(this, o->type);
+				if (score < best_score) {
 					best = o;
-					best_dist = d;
+					best_score = score;
 				}
 			}
 			if (best != nullptr) {
@@ -685,7 +732,7 @@ void Squad::UpdateEnemy()
 	}
 
 	const Squad *e = Squad::GetIfValid(this->enemy);
-	if (e != nullptr && this->state == SquadState::Idle) {
+	if (e != nullptr && this->state == SquadState::Idle && !this->IsVehicle()) {
 		this->facing = RtsTurnTowards(this->facing, e->x - this->x, e->y - this->y);
 	}
 	/* A new enemy, or none any more: the soldiers look for places against the new danger. */
@@ -728,17 +775,17 @@ void Squad::FollowTarget()
 	}
 	if (!replan) return;
 
-	RtsOnSquadOrderChanged(this);
-	this->dest = goal;
-	this->path.clear();
-	this->path_pos = 0;
-	this->state = SquadState::NeedPath;
-	RtsOnSquadOrderChanged(this);
+	this->GoTo(goal);
 }
 
 /** Run one game tick of the squad and its soldiers. */
 void Squad::Tick()
 {
+	if (this->IsAboard()) {
+		this->RideAlong();
+		return;
+	}
+
 	if (this->state == SquadState::NeedPath && _rts_path_budget > 0) {
 		_rts_path_budget--;
 		this->PlanPath();
@@ -748,10 +795,18 @@ void Squad::Tick()
 	this->FollowTarget();
 	RtsSquadFollowFireOrder(this);
 
+	if (this->IsVehicle()) {
+		this->VehicleTick();
+		return;
+	}
+
+	this->FollowBoardOrder();
+	if (this->IsAboard()) return;
+
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
 		squad_speed = RtsWalkSpeed(this->GetTile());
-		this->Advance();
+		this->Advance(squad_speed);
 	}
 
 	if (this->state == SquadState::Idle) {
@@ -777,6 +832,7 @@ void Squad::Tick()
 		if (!s->IsAlive()) continue;
 
 		Point spot = this->GetSoldierSpot(s);
+		RtsGetDodgePoint(s, this->owner, spot);
 
 		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
 		s->Step(spot.x, spot.y, speed);
@@ -819,10 +875,13 @@ void RtsGameTick()
 {
 	_rts_path_budget = RTS_PATHS_PER_TICK;
 	_rts_post_budget = RTS_POSTS_PER_TICK;
+	RtsCollectMovingVehicles();
 	for (Squad *sq : Squad::Iterate()) {
 		sq->Tick();
 	}
+	RtsVehiclesMeetPeople();
 	RtsRemoveDeadSoldiers();
+	RtsWreckTick();
 	RtsCivilianTick();
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
 		RtsCombatDailyLoop();
@@ -839,7 +898,7 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty()) return 0;
+	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty() && _rts_wrecks.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -872,6 +931,10 @@ uint32_t RtsSyncChecksum()
 		mix(static_cast<uint32_t>(sq->dig_tiles.size()));
 		for (TileIndex tile : sq->dig_tiles) mix(tile.base());
 		mix(to_underlying(sq->dig_facing));
+		mix(to_underlying(sq->type));
+		mix(sq->carrier.base());
+		mix(sq->board.base());
+		mix(sq->board_wait);
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -887,8 +950,13 @@ uint32_t RtsSyncChecksum()
 		mix(s->has_post);
 		mix(static_cast<uint32_t>(s->post_x));
 		mix(static_cast<uint32_t>(s->post_y));
+		mix(to_underlying(s->turret));
+		mix(s->turn_wait);
+		mix(s->turret_wait);
+		mix(s->second_burst);
+		mix(s->second_cooldown);
 	}
-	return RtsCivilianChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash)));
+	return RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))));
 }
 
 /**
@@ -913,6 +981,8 @@ void RtsChangeOwnership(CompanyID old_owner, CompanyID new_owner)
 /** Rebuild the caches of the units after loading a game (or joining a network game). */
 void RtsAfterLoad()
 {
+	extern uint16_t _rts_savegame_version;
+
 	/* Remove units that refer to things that do not exist (damaged savegame). */
 	for (Squad *sq : Squad::Iterate()) {
 		if (!Company::IsValidID(sq->owner) && sq->owner != RTS_HOSTILE_OWNER) delete sq;
@@ -927,15 +997,21 @@ void RtsAfterLoad()
 			continue;
 		}
 		if (sq->path_pos > sq->path.size()) sq->path_pos = static_cast<uint16_t>(sq->path.size());
+		if (sq->type >= RtsUnitType::End) sq->type = RtsUnitType::Infantry;
 		if (sq->weapon >= RtsWeapon::End) sq->weapon = RtsWeapon::Rifle;
+		for (SoldierID id : sq->soldiers) Soldier::Get(id)->type = sq->type;
 		if (!IsValidDirection(sq->dig_facing)) sq->dig_facing = Direction::NE;
 		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
 	for (Squad *sq : Squad::Iterate()) {
 		if (!Squad::IsValidID(sq->target)) sq->target = SquadID::Invalid();
 		if (!Squad::IsValidID(sq->enemy)) sq->enemy = SquadID::Invalid();
+		if (!Squad::IsValidID(sq->board)) sq->board = SquadID::Invalid();
+		if (!Squad::IsValidID(sq->carrier)) sq->carrier = SquadID::Invalid();
+		for (SoldierID id : sq->soldiers) Soldier::Get(id)->aboard = sq->IsAboard();
 	}
 	for (Soldier *s : Soldier::Iterate()) {
+		if (!IsValidDirection(s->turret)) s->turret = s->direction;
 		if (!Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();
 	}
 	RtsCivilianAfterLoad();
@@ -943,11 +1019,10 @@ void RtsAfterLoad()
 
 	for (Soldier *s : Soldier::Iterate()) {
 		s->coord = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
-		s->UpdateDrawCache();
+		if (!s->aboard) s->UpdateDrawCache();
 	}
 
 	/* Conversions of older RTS savegame data. */
-	extern uint16_t _rts_savegame_version;
 	if (_rts_savegame_version < 2) {
 		/* Version 1 had no straight pieces: continue from where the squad stands. */
 		for (Squad *sq : Squad::Iterate()) {

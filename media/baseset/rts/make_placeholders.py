@@ -8,7 +8,7 @@
 """
 OpenTTD RTS: draw the placeholder unit sprites and build rts.grf.
 
-Usage (from the repository root, needs Pillow and grfcodec):
+Usage (from the repository root, needs Pillow, numpy and grfcodec):
     python3 media/baseset/rts/make_placeholders.py
 
 Writes media/baseset/rts/sprites/rts.png and media/baseset/rts/rts.nfo,
@@ -20,34 +20,41 @@ company colour range: OpenTTD recolours them to the owner's colour.
 
 Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     0           sprite count (pseudo sprite, loaded but unused)
-    1 .. 168    soldiers: 3 weapons (rifle, smg, mg)
+    1 .. 224    soldiers: 4 weapons (rifle, smg, mg, at = rocket launcher)
                 x 8 directions (OpenTTD Direction order N, NE, E, SE, S, SW, W, NW)
                 x 7 frames (0 = standing, 1-4 = walking, 5 = aiming, 6 = shooting)
-    169         selection ring (drawn under a selected soldier)
-    170         destination flag (drawn at a selected squad's destination)
-    171 .. 194  falling soldier: 8 directions x 3 frames (hit, falling, lying)
-    195 .. 197  blood pools (3 variants)
-    198 .. 199  blood spurt (2 frames)
-    200 .. 202  dust of a bullet hitting the ground (3 frames)
-    203 .. 204  spark of a bullet hitting a building or vehicle (2 frames)
-    205         attack marker (above an attacked squad)
-    206 .. 221  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
-    222         pit of a trench (several are drawn along the trench line)
-    223         parapet drawn in front of a soldier standing in a trench
-    224 .. 367  civilians: 2 bodies (man, woman) x 8 directions
+    225         selection ring (drawn under a selected soldier)
+    226         destination flag (drawn at a selected squad's destination)
+    227 .. 250  falling soldier: 8 directions x 3 frames (hit, falling, lying)
+    251 .. 253  blood pools (3 variants)
+    254 .. 255  blood spurt (2 frames)
+    256 .. 258  dust of a bullet hitting the ground (3 frames)
+    259 .. 260  spark of a bullet hitting a building or vehicle (2 frames)
+    261         attack marker (above an attacked squad)
+    262 .. 277  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
+    278         pit of a trench (several are drawn along the trench line)
+    279         parapet drawn in front of a soldier standing in a trench
+    280 .. 423  civilians: 2 bodies (man, woman) x 8 directions
                 x 9 frames (0 = standing, 1-4 = walking, 5-8 = running in panic)
-    368 .. 415  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
+    424 .. 471  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
+    472 .. 495  hulls of vehicles: 3 kinds (tank, armoured car, armoured personnel carrier) x 8 directions
+    496 .. 519  turrets of the same vehicles, drawn on top of the hull
+    520 .. 543  burnt out wrecks of the same vehicles
+    544         selection ring of vehicles
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.
 """
 
+import math
 import os
 import re
 import subprocess
 import sys
 
 from PIL import Image
+
+from vehicles import draw_vehicles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -96,6 +103,7 @@ RING = nearest((220, 252, 180))
 POLE = nearest((64, 56, 48))
 METAL = nearest((48, 48, 52))
 METAL_LIGHT = nearest((96, 96, 104))
+TUBE_LIGHT = nearest((120, 128, 84))
 FLASH_WHITE = nearest((255, 255, 220))
 FLASH_YELLOW = nearest((255, 208, 48))
 FLASH_ORANGE = nearest((240, 128, 24))
@@ -115,7 +123,7 @@ CIV_TROUSERS = nearest((60, 60, 68))
 STOCKINGS = nearest((176, 128, 104))
 SHOES = nearest((36, 28, 20))
 
-WEAPONS = ['rifle', 'smg', 'mg']
+WEAPONS = ['rifle', 'smg', 'mg', 'at']
 
 # The figure is drawn on a 7 x 12 grid (as in M1) inside a wider canvas,
 # so a weapon held to the side fits.
@@ -191,10 +199,12 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
     def weapon_colours():
         if weapon == 'rifle':
             return RIFLE, METAL
+        if weapon == 'at':
+            return HELMET, TUBE_LIGHT
         return METAL, METAL_LIGHT
 
     body_c, tip_c = weapon_colours()
-    length = {'rifle': 5, 'smg': 3, 'mg': 6}[weapon]
+    length = {'rifle': 5, 'smg': 3, 'mg': 6, 'at': 4}[weapon]
 
     if aiming and pose == 'normal':
         # Arms forward, weapon pointing where the soldier looks.
@@ -202,6 +212,8 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
         if profile:
             for k in range(1, length + 1):
                 px(3 + side * (1 + k), 5, body_c if k < length else tip_c)
+                if weapon == 'at':
+                    px(3 + side * (1 + k), 4, tip_c)
                 if weapon == 'mg' and k < length - 1:
                     px(3 + side * (1 + k), 6, METAL)
             px(3 + side, 5, SKIN_DARK)
@@ -233,6 +245,10 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
             px(1, 5, SKIN_DARK)
             px(5, 5, SKIN_DARK)
             muzzle = (3, 2)
+        if weapon == 'at' and side != 0:
+            # The tube lies on the shoulder and sticks out behind.
+            for k in range(1, 4):
+                px(3 - side * k, 4 + (0 if fy == 0 else -(k // 2) if fy > 0 else k // 2), tip_c)
         if frame == 6 and muzzle is not None:
             mx, my = muzzle
             px(mx, my, FLASH_WHITE)
@@ -273,6 +289,8 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
                     px(rx + (1 if y < 3 and side == 0 else 0), y, body_c)
                     if weapon == 'mg' and 2 < y < 6:
                         px(rx + (1 if side == 0 else -side), y, METAL)
+                    if weapon == 'at' and y > 2:
+                        px(rx + (1 if side == 0 else -side), y, TUBE_LIGHT)
 
     # Head with helmet.
     for x in range(2, 5):
@@ -679,6 +697,17 @@ def draw_ring():
     return img, -5, -2
 
 
+def draw_vehicle_ring():
+    """Ring under a selected vehicle: an ellipse twice as wide as high."""
+    rx, ry = 21, 10.5
+    w, h = 43, 22
+    img = [[T] * w for _ in range(h)]
+    for i in range(720):
+        a = i * math.pi / 360
+        img[round(10.5 + ry * math.sin(a))][round(21 + rx * math.cos(a))] = RING
+    return img, -21, -11
+
+
 def draw_flag():
     w, h = 6, 10
     img = [[T] * w for _ in range(h)]
@@ -716,7 +745,7 @@ def main():
             sprites.append((draw_digger(facing, frame), -FEET_X, -FEET_Y))
     sprites.append(draw_trench_pit())
     sprites.append(draw_trench_parapet())
-    assert len(sprites) == 223, len(sprites)
+    assert len(sprites) == 279, len(sprites)
     for woman in (False, True):
         for _, facing in DIRECTIONS:
             for frame in range(9):
@@ -726,10 +755,13 @@ def main():
             sprites.append((draw_civilian(facing, 0, woman, 'hit'), -FEET_X, -FEET_Y))
             sprites.append((draw_civilian_falling(facing, woman), -FEET_X, -FEET_Y))
             sprites.append(draw_civilian_lying(facing, woman))
-    assert len(sprites) == 415, len(sprites)
+    assert len(sprites) == 471, len(sprites)
+    sprites += draw_vehicles(nearest)
+    sprites.append(draw_vehicle_ring())
+    assert len(sprites) == 544, len(sprites)
 
     # Lay the sprites out in a sheet, one row per direction.
-    cell_w, cell_h, pad = 18, 16, 1
+    cell_w, cell_h, pad = 50, 34, 1
     per_row = 7
     rows = (len(sprites) + per_row - 1) // per_row
     sheet = Image.new('P', (per_row * cell_w, rows * cell_h), 0)
@@ -759,7 +791,7 @@ def main():
     with open(os.path.join(HERE, 'rts.nfo'), 'w') as f:
         f.write('\n'.join(nfo_lines) + '\n')
 
-    # Preview at 8x for humans.
+    # Preview at 4x for humans.
     grass = (72, 112, 40)
     preview = Image.new('RGB', sheet.size, grass)
     rgb = sheet.convert('RGB')
@@ -767,7 +799,7 @@ def main():
         for x in range(sheet.width):
             if sheet.getpixel((x, y)) != 0:
                 preview.putpixel((x, y), rgb.getpixel((x, y)))
-    preview = preview.resize((sheet.width * 8, sheet.height * 8), Image.NEAREST)
+    preview = preview.resize((sheet.width * 4, sheet.height * 4), Image.NEAREST)
     preview.save(os.path.join(HERE, 'preview.png'))
 
     # grfcodec wants <name>.nfo inside a "sprites" folder next to the png files.

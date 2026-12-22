@@ -6086,3 +6086,10 @@ STR_ERROR_RTS_CAN_T_DIG_HERE                                    :soldiers can on
 STR_ERROR_RTS_ALREADY_TRENCH                                    :there is a trench here already
 STR_ERROR_RTS_CAN_T_SHOOT                                       :Can't open fire...
 STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :there is no civilian or house to shoot at here
+STR_ERROR_RTS_ARMOUR_TOO_THICK                                  :its armour is too thick for the weapons of this squad
+STR_ERROR_RTS_VEHICLES_CAN_T_DIG                                :vehicles can't dig
+STR_ERROR_RTS_CAN_T_BOARD                                       :Can't get in...
+STR_ERROR_RTS_NO_ROOM                                           :there is no room for this unit
+STR_ERROR_RTS_CARRIER_FULL                                      :there is a squad inside already, or on its way
+STR_ERROR_RTS_CAN_T_UNLOAD                                      :Can't let the squad out...
+STR_ERROR_RTS_CARRIER_EMPTY                                     :there is nobody inside
