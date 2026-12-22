@@ -20,26 +20,76 @@
 #include "../tile_map.h"
 #include "../slope_func.h"
 #include "../clear_map.h"
+#include "../bridge_map.h"
+#include "../landscape.h"
 #include "../rail_map.h"
 #include "../road_map.h"
 #include "../station_map.h"
+#include "../tunnelbridge_map.h"
 #include "../object_map.h"
 #include "rts_type.h"
 #include "rts_pathfind.h"
 
 #include <queue>
-#include <unordered_map>
 
 #include "../safeguards.h"
 
-/** Maximum number of tiles the path finder looks at for one path. */
-static constexpr uint RTS_PATHFIND_MAX_NODES = 10000;
+/** From this distance on (in tiles) a path counts as long: see RtsHeuristicPercent(). */
+static constexpr uint RTS_PATHFIND_FAR = 64;
+/** Maximum number of tiles the path finder looks at for a short path. Enough for a detour to a bridge. */
+static constexpr uint RTS_PATHFIND_MAX_NODES = 40000;
+/** Same for a long path. Enough to cross a 1024x1024 map with rivers. */
+static constexpr uint RTS_PATHFIND_MAX_NODES_FAR = 150000;
 /** Longest straight piece made by RtsSmoothPath(), in path tiles. Limits the work of smoothing a long path. */
 static constexpr uint RTS_SMOOTH_MAX_SKIP = 16;
 /** Distance between the points tested along a straight line, in RTS units (2 world pixels). */
 static constexpr int RTS_LINE_STEP = 32;
 /** Half width of the corridor that must be free along a straight line, in RTS units (3 world pixels). */
 static constexpr int RTS_LINE_MARGIN = 48;
+
+/**
+ * Is this the middle of a road or railway bridge over water? Units walk on the deck there.
+ * Under bridges over land they walk on the ground.
+ * @param tile The tile.
+ * @return \c true if units on this tile are on a bridge.
+ */
+bool RtsIsBridgeDeck(TileIndex tile)
+{
+	if (!IsTileType(tile, TileType::Water) || !IsBridgeAbove(tile)) return false;
+	return GetTunnelBridgeTransportType(GetSouthernBridgeEnd(tile)) != TransportType::Water;
+}
+
+/**
+ * Do bridges allow a step between two neighbouring tiles? The deck of a bridge can only be
+ * entered and left at its ends, not from the bank beside it.
+ * @param from Tile where the unit stands.
+ * @param to Neighbouring tile, also diagonally.
+ * @return \c false if the step would lead over the side of a bridge.
+ */
+bool RtsIsStepAllowed(TileIndex from, TileIndex to)
+{
+	const bool from_deck = RtsIsBridgeDeck(from);
+	const bool to_deck = RtsIsBridgeDeck(to);
+	if (!from_deck && !to_deck) return true;
+
+	const Axis axis = GetBridgeAxis(to_deck ? to : from);
+	return axis == Axis::X ? TileY(from) == TileY(to) : TileX(from) == TileX(to);
+}
+
+/**
+ * Height of the ground, or of the bridge the units walk on, at a position.
+ * @param wx X in world pixels.
+ * @param wy Y in world pixels.
+ * @return Height in world pixels.
+ */
+int RtsGroundPixelZ(int wx, int wy)
+{
+	wx = Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE);
+	wy = Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE);
+	const TileIndex tile = TileVirtXY(wx, wy);
+	if (RtsIsBridgeDeck(tile)) return GetBridgePixelHeight(GetSouthernBridgeEnd(tile));
+	return GetSlopePixelZ(wx, wy, IsBridgeTile(tile));
+}
 
 /**
  * Walking cost of a tile.
@@ -75,6 +125,10 @@ uint RtsTileMoveCost(TileIndex tile)
 			if (!IsRailStationTile(tile) && !IsRailWaypointTile(tile) && !IsDriveThroughStopTile(tile)) return 0;
 			cost = RTS_COST_NORMAL - 1;
 			break;
+
+		case TileType::Water:
+			/* Water is impassable, except on a bridge. */
+			return RtsIsBridgeDeck(tile) ? RTS_COST_NORMAL - 1 : 0;
 
 		case TileType::TunnelBridge:
 			cost = RTS_COST_NORMAL - 1;
@@ -159,8 +213,14 @@ struct RtsOpenNode {
 struct RtsNodeInfo {
 	uint32_t g; ///< Cost from the start.
 	uint32_t parent; ///< Tile we came from.
+	uint32_t search; ///< Number of the search that wrote this entry; entries of older searches do not count.
 	bool closed; ///< Has the tile been expanded?
 };
+
+/** Scratch memory of the path finder, one entry per tile of the map. Not part of the game state. */
+static std::vector<RtsNodeInfo> _rts_path_nodes;
+/** Number of the current search in #_rts_path_nodes. */
+static uint32_t _rts_path_search = 0;
 
 /**
  * Lower bound of the cost to walk between two tiles (octile distance with the cheapest tile cost).
@@ -175,6 +235,18 @@ static uint32_t RtsHeuristic(TileIndex a, TileIndex b)
 	uint diag = std::min(dx, dy);
 	uint straight = std::max(dx, dy) - diag;
 	return (RTS_COST_NORMAL - 1) * (10 * straight + 14 * diag);
+}
+
+/**
+ * Weight of the heuristic. Short paths are the cheapest possible. For long ones that would mean
+ * looking at most of the map, so there a slightly longer path is accepted.
+ * @param from Start tile.
+ * @param to Destination tile.
+ * @return Weight in percent.
+ */
+static uint RtsHeuristicPercent(TileIndex from, TileIndex to)
+{
+	return DistanceMax(from, to) < RTS_PATHFIND_FAR ? 100 : 140;
 }
 
 /**
@@ -193,19 +265,25 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
 	static const int8_t dxs[8] = { 1, 0, -1, 0, 1, -1, -1, 1 };
 	static const int8_t dys[8] = { 0, 1, 0, -1, 1, 1, -1, -1 };
 
-	std::unordered_map<uint32_t, RtsNodeInfo> nodes;
+	std::vector<RtsNodeInfo> &nodes = _rts_path_nodes;
+	if (nodes.size() != Map::Size() || _rts_path_search == UINT32_MAX) {
+		nodes.assign(Map::Size(), RtsNodeInfo{});
+		_rts_path_search = 0;
+	}
+	const uint32_t search = ++_rts_path_search;
+	const uint percent = RtsHeuristicPercent(from, to);
 	std::priority_queue<RtsOpenNode> open;
 
-	nodes[from.base()] = { 0, from.base(), false };
-	open.push({ RtsHeuristic(from, to), RtsHeuristic(from, to), from.base() });
-
 	uint32_t best_tile = from.base();
-	uint32_t best_h = RtsHeuristic(from, to);
+	uint32_t best_h = RtsHeuristic(from, to) * percent / 100;
+	nodes[from.base()] = { 0, from.base(), search, false };
+	open.push({ best_h, best_h, from.base() });
 	uint32_t best_g = 0;
 	uint expanded = 0;
 	bool found = false;
 
-	while (!open.empty() && expanded < RTS_PATHFIND_MAX_NODES) {
+	const uint max_nodes = DistanceMax(from, to) < RTS_PATHFIND_FAR ? RTS_PATHFIND_MAX_NODES : RTS_PATHFIND_MAX_NODES_FAR;
+	while (!open.empty() && expanded < max_nodes) {
 		RtsOpenNode cur = open.top();
 		open.pop();
 
@@ -238,7 +316,7 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
 
 			TileIndex next = TileXY(nx, ny);
 			uint cost = RtsTileMoveCost(next);
-			if (cost == 0) continue;
+			if (cost == 0 || !RtsIsStepAllowed(TileIndex{cur.tile}, next)) continue;
 
 			bool diagonal = (dxs[i] != 0 && dys[i] != 0);
 			if (diagonal) {
@@ -247,13 +325,10 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to)
 			}
 
 			uint32_t ng = g + cost * (diagonal ? 14 : 10);
-			auto [it, inserted] = nodes.try_emplace(next.base(), RtsNodeInfo{ ng, cur.tile, false });
-			if (!inserted) {
-				if (it->second.closed || it->second.g <= ng) continue;
-				it->second.g = ng;
-				it->second.parent = cur.tile;
-			}
-			uint32_t h = RtsHeuristic(next, to);
+			RtsNodeInfo &node = nodes[next.base()];
+			if (node.search == search && (node.closed || node.g <= ng)) continue;
+			node = { ng, cur.tile, search, false };
+			uint32_t h = RtsHeuristic(next, to) * percent / 100;
 			open.push({ ng + h, h, next.base() });
 		}
 	}
@@ -308,6 +383,8 @@ static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, T
 			uint cost = RtsTileMoveCost(t);
 			if (cost == 0) return false;
 			if (cost > max_cost && t != start_tile) return false;
+			/* On a bridge only straight ahead. */
+			if (RtsIsBridgeDeck(t) && (GetBridgeAxis(t) == Axis::X ? dy : dx) != 0) return false;
 		}
 	}
 	return true;

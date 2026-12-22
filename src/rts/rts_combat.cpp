@@ -55,6 +55,7 @@
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_gui.h"
+#include "rts_pathfind.h"
 #include "rts_unit.h"
 
 #include "table/strings.h"
@@ -255,7 +256,7 @@ static Vehicle *RtsVehicleAt(TileIndex tile, int32_t x, int32_t y)
 {
 	const int wx = x / RTS_SUBPIXELS;
 	const int wy = y / RTS_SUBPIXELS;
-	const int wz = GetSlopePixelZ(wx, wy) + RTS_BULLET_HEIGHT;
+	const int wz = RtsGroundPixelZ(wx, wy) + RTS_BULLET_HEIGHT;
 
 	/* The order of the vehicles on a tile is not the same everywhere: take the lowest index. */
 	Vehicle *best = nullptr;

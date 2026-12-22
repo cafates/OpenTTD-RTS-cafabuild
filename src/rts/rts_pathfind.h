@@ -15,6 +15,9 @@
 /** Walking cost of a normal grass tile. Costs are relative to this. */
 static constexpr uint RTS_COST_NORMAL = 4;
 
+bool RtsIsBridgeDeck(TileIndex tile);
+bool RtsIsStepAllowed(TileIndex from, TileIndex to);
+int RtsGroundPixelZ(int wx, int wy);
 uint RtsTileMoveCost(TileIndex tile);
 int RtsWalkSpeed(TileIndex tile);
 TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
