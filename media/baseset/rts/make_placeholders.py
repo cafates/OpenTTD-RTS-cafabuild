@@ -6,7 +6,10 @@
 # See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
 #
 """
-OpenTTD RTS: draw the placeholder unit sprites and build rts.grf.
+OpenTTD RTS: draw the sprites of the units and buildings and build rts.grf.
+
+Vehicles and buildings are rendered from small models (vehicles.py, buildings.py, renderer in model.py)
+in the style of the original graphics. Soldiers, civilians and effects are still simple placeholders.
 
 Usage (from the repository root, needs Pillow, numpy and grfcodec):
     python3 media/baseset/rts/make_placeholders.py
@@ -779,10 +782,10 @@ def main():
             sprites.append((draw_civilian_falling(facing, woman), -FEET_X, -FEET_Y))
             sprites.append(draw_civilian_lying(facing, woman))
     assert len(sprites) == 527, len(sprites)
-    sprites += draw_vehicles(nearest)
+    sprites += draw_vehicles()
     sprites.append(draw_vehicle_ring())
     sprites.append(draw_town_flag(nearest))
-    sprites += draw_buildings(nearest)
+    sprites += draw_buildings()
     assert len(sprites) == 613, len(sprites)
     sprites += draw_icons(nearest)
     assert len(sprites) == 621, len(sprites)
