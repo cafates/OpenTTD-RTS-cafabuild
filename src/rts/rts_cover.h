@@ -27,6 +27,7 @@ enum class RtsCover : uint8_t {
 	Trees, ///< Among trees, or behind them.
 	Building, ///< Behind a house, another building or the wreck of a vehicle.
 	Trench, ///< In a trench.
+	Bunker, ///< In a pillbox.
 	End, ///< End marker.
 };
 

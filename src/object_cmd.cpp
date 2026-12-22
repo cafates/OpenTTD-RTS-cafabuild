@@ -40,6 +40,7 @@
 #include "object_cmd.h"
 #include "landscape_cmd.h"
 #include "pathfinder/water_regions.h"
+#include "rts/rts_building.h"
 
 #include "table/strings.h"
 #include "table/object_land.h"
@@ -459,7 +460,9 @@ static void DrawTile_Object(TileInfo *ti)
 
 	DrawFoundation(ti, GetFoundation_Object(ti->tile, ti->tileh));
 
-	if (type < NEW_OBJECT_OFFSET) {
+	if (type == OBJECT_RTS_BUILDING) {
+		DrawClearLandTile(ti, 0); // OpenTTD RTS: the building itself is drawn by RtsViewportAddUnits().
+	} else if (type < NEW_OBJECT_OFFSET) {
 		const DrawTileSprites *dts = nullptr;
 		Owner to = GetTileOwner(ti->tile);
 		PaletteID palette = to == OWNER_NONE ? PAL_NONE : GetCompanyPalette(to);
@@ -515,6 +518,8 @@ static int GetSlopePixelZ_Object(TileIndex tile, uint x, uint y, [[maybe_unused]
  */
 static void ReallyClearObjectTile(Object *o)
 {
+	if (o->type == OBJECT_RTS_BUILDING) RtsOnBuildingCleared(o->location.tile); // OpenTTD RTS
+
 	Object::DecTypeCount(o->type);
 	for (TileIndex tile_cur : o->location) {
 		DeleteNewGRFInspectWindow(GrfSpecFeature::Objects, tile_cur.base());
@@ -669,6 +674,7 @@ static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 {
 	const ObjectSpec *spec = ObjectSpec::GetByTile(tile);
 	td.str = spec->name;
+	if (IsObjectType(tile, OBJECT_RTS_BUILDING)) td.str = RtsGetBuildingName(tile); // OpenTTD RTS
 	td.owner[0] = GetTileOwner(tile);
 	td.build_date = Object::GetByTile(tile)->build_date;
 

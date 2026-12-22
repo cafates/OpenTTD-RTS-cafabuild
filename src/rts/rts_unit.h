@@ -13,6 +13,7 @@
 #include "rts_type.h"
 #include "../company_type.h"
 #include "../direction_type.h"
+#include "../town_type.h"
 #include "../core/geometry_type.hpp"
 
 using SquadPool = Pool<Squad, SquadID, 16>;
@@ -51,6 +52,7 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	/* Copies of the state of the squad, for speed: not saved, restored after loading. */
 	RtsUnitType type = RtsUnitType::Infantry; ///< Same as Squad::type.
 	bool aboard = false; ///< Is he inside a carrier (see Squad::carrier)?
+	bool in_bunker = false; ///< Is he inside a pillbox (see Squad::bunker)? He can shoot and be hit there, but is not drawn.
 
 	/* Drawing cache: not saved, not part of the simulation. */
 	int32_t z = 0; ///< Height of the ground below the soldier, in whole world pixels (for sorting against other sprites).
@@ -110,6 +112,12 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	SquadID board = SquadID::Invalid(); ///< The carrier the squad was ordered to get into.
 	uint8_t board_wait = 0; ///< Ticks the squad has been waiting next to that carrier for all its soldiers.
 
+	uint8_t full_size = 0; ///< Number of soldiers the squad was hired with; a depot refills it up to this.
+	TownID town = TownID::Invalid(); ///< The town a militia squad defends.
+	RtsBuildingID bunker = RtsBuildingID::Invalid(); ///< The pillbox the squad is in.
+	RtsBuildingID enter = RtsBuildingID::Invalid(); ///< The pillbox the squad was ordered to get into.
+	RtsBuildingID work = RtsBuildingID::Invalid(); ///< Engineers: the building they were ordered to build or repair.
+
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
 		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), weapon(weapon), x(x), y(y), seg_x(x), seg_y(y) {}
@@ -119,6 +127,10 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	inline bool IsVehicle() const { return this->type != RtsUnitType::Infantry; }
 	/** @return Is the squad inside a carrier? */
 	inline bool IsAboard() const { return this->carrier != SquadID::Invalid(); }
+	/** @return Is the squad inside a pillbox? */
+	inline bool IsInBunker() const { return this->bunker != RtsBuildingID::Invalid(); }
+	/** @return Are these engineers, who can build? */
+	inline bool IsEngineers() const { return this->type == RtsUnitType::Infantry && this->weapon == RtsWeapon::Engineer; }
 	TileIndex GetTile() const;
 	Point GetFormationSpot(uint slot) const;
 	Point GetWalkableFormationSpot(uint slot) const;
@@ -131,6 +143,7 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	void GoTo(TileIndex tile);
 	void RideAlong();
 	void ClearPosts();
+	void LeaveBunker();
 	void MarkDirty() const;
 
 private:
@@ -144,6 +157,9 @@ private:
 	void FollowTarget();
 	void ChoosePosts();
 	void DigTick();
+	void BunkerTick();
+	void FollowEnterOrder();
+	bool FollowWorkOrder();
 	Point GetDigSpot(uint slot) const;
 };
 
@@ -168,6 +184,10 @@ bool RtsIsStraightWalkable(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 TileIndex RtsTileAt(int32_t x, int32_t y);
 int32_t RtsGroundHeight(int32_t x, int32_t y);
 Point RtsToScreen(int32_t x, int32_t y, int32_t height);
+
+Squad *RtsCreateSquad(Owner owner, TileIndex tile, RtsWeapon weapon, uint8_t soldiers);
+Squad *RtsCreateVehicle(Owner owner, TileIndex tile, RtsUnitType type);
+Soldier *RtsAddSoldier(Squad *sq, int32_t x, int32_t y);
 
 void RtsGameTick();
 uint32_t RtsSyncChecksum();

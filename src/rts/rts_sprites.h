@@ -50,6 +50,8 @@ static constexpr uint RTS_CIVILIAN_WALK_FRAMES = 4;
 static constexpr uint RTS_CIVILIAN_RUN_FRAME = 5;
 /** Number of bodies of civilians (man, woman). */
 static constexpr uint RTS_CIVILIAN_BODIES = 2;
+/** Number of pictures of a military building: two of the construction site, and the finished building. */
+static constexpr uint RTS_BUILDING_STAGES = 3;
 /** Number of kinds of vehicles. */
 static constexpr uint RTS_VEHICLE_TYPES = to_underlying(RtsUnitType::End) - 1;
 
@@ -93,8 +95,12 @@ static constexpr SpriteID SPR_RTS_TURRET = SPR_RTS_HULL + RTS_VEHICLE_TYPES * 8;
 static constexpr SpriteID SPR_RTS_WRECK = SPR_RTS_TURRET + RTS_VEHICLE_TYPES * 8;
 /** Ring drawn under selected vehicles. */
 static constexpr SpriteID SPR_RTS_VEHICLE_RING = SPR_RTS_WRECK + RTS_VEHICLE_TYPES * 8;
+/** Flag in the centre of a town, in the colours of the company that holds it. */
+static constexpr SpriteID SPR_RTS_TOWN_FLAG = SPR_RTS_VEHICLE_RING + 1;
+/** Military buildings. Add building type * RTS_BUILDING_STAGES + stage. */
+static constexpr SpriteID SPR_RTS_BUILDING = SPR_RTS_TOWN_FLAG + 1;
 /** One after the last sprite of rts.grf. */
-static constexpr SpriteID SPR_RTS_END = SPR_RTS_VEHICLE_RING + 1;
+static constexpr SpriteID SPR_RTS_END = SPR_RTS_BUILDING + to_underlying(RtsBuildingType::End) * RTS_BUILDING_STAGES;
 
 /**
  * Number of a vehicle sprite within its group.

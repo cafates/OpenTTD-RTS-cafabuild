@@ -22,12 +22,14 @@
 #include "../network/core/network_game_info.h"
 #include "../timer/timer_game_tick.h"
 #include "rts.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_cmd.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_gui.h"
 #include "rts_pathfind.h"
+#include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -92,7 +94,7 @@ static bool RtsConsoleSpawn(std::span<std::string_view> argv, bool hostile)
 	} else if (arg < argv.size() && !ParseInteger<uint32_t>(argv[arg], 0).has_value()) {
 		auto w = RtsParseWeapon(argv[arg]);
 		if (!w.has_value()) {
-			IConsolePrint(CC_ERROR, "Unknown unit '{}'. Squads: rifle, smg, mg, at. Vehicles: tank, car, apc.", argv[arg]);
+			IConsolePrint(CC_ERROR, "Unknown unit '{}'. Squads: rifle, smg, mg, at, engineer. Vehicles: tank, car, apc.", argv[arg]);
 			return true;
 		}
 		weapon = *w;
@@ -138,7 +140,7 @@ static bool ConRtsSpawn(std::span<std::string_view> argv)
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a squad of soldiers for your company (test cheat). Usage: 'rts_spawn [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
 		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_spawn tank|car|apc [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles). Without a tile the squad appears in the middle of the screen. Default size: {}, maximum: {}.", RTS_DEFAULT_SQUAD_SIZE, RTS_MAX_SQUAD_SIZE);
+		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles), engineer. Without a tile the squad appears in the middle of the screen. Default size: {}, maximum: {}.", RTS_DEFAULT_SQUAD_SIZE, RTS_MAX_SQUAD_SIZE);
 		return true;
 	}
 	return RtsConsoleSpawn(argv, false);
@@ -153,7 +155,7 @@ static bool ConRtsEnemy(std::span<std::string_view> argv)
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a grey enemy squad that fights everybody (test cheat). Usage: 'rts_enemy [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
 		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_enemy tank|car|apc [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles). Without a tile it appears in the middle of the screen. It holds its position; 'rts_move' can move it.");
+		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles), engineer. Without a tile it appears in the middle of the screen. It holds its position; 'rts_move' can move it.");
 		return true;
 	}
 	return RtsConsoleSpawn(argv, true);
@@ -296,6 +298,18 @@ static bool ConRtsClear(std::span<std::string_view> argv)
 }
 
 /**
+ * Name of the owner of a squad, a building or a town in the console.
+ * @param owner The owner.
+ * @return The text.
+ */
+static std::string RtsGetOwnerText(Owner owner)
+{
+	if (owner == RTS_HOSTILE_OWNER) return "enemy";
+	if (owner == RTS_MILITIA_OWNER) return "militia";
+	return fmt::format("company {}", owner + 1);
+}
+
+/**
  * Show the squads and the sync checksum of the units.
  * @copydoc IConsoleCmdProc
  */
@@ -311,12 +325,15 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		TileIndex tile = sq->GetTile();
 		uint hp = 0;
 		for (SoldierID id : sq->soldiers) hp += Soldier::Get(id)->hp;
-		std::string owner = sq->owner == RTS_HOSTILE_OWNER ? std::string{"enemy"} : fmt::format("company {}", sq->owner + 1);
+		std::string owner = RtsGetOwnerText(sq->owner);
 		std::string fire;
 		if (sq->IsAboard()) fire = fmt::format(", inside {}", sq->carrier);
 		if (sq->board != SquadID::Invalid()) fire = fmt::format(", getting into {}", sq->board);
 		if (sq->fire_civ != CivilianID::Invalid()) fire = fmt::format(", shooting at civilian {}", sq->fire_civ);
 		if (sq->fire_tile != INVALID_TILE) fire = fmt::format(", shooting at house {}x{}", TileX(sq->fire_tile), TileY(sq->fire_tile));
+		if (sq->bunker != RtsBuildingID::Invalid()) fire = fmt::format(", in pillbox {}", sq->bunker);
+		if (sq->enter != RtsBuildingID::Invalid()) fire = fmt::format(", going to pillbox {}", sq->enter);
+		if (sq->work != RtsBuildingID::Invalid()) fire = fmt::format(", working at building {}", sq->work);
 		IConsolePrint(CC_DEFAULT, "Squad {}: {}, {} x {}, {} hp, at {}x{}, {}{}{}{}", sq->index, owner, sq->soldiers.size(),
 			sq->IsVehicle() ? RtsGetVehicleInfo(sq->type).name : RtsGetWeaponInfo(sq->weapon).name, hp, TileX(tile), TileY(tile), state_names[to_underlying(sq->state)],
 			sq->dest == INVALID_TILE ? std::string{} : fmt::format(" to {}x{}", TileX(sq->dest), TileY(sq->dest)),
@@ -327,7 +344,7 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		int32_t tx;
 		int32_t ty;
 		sq->GetThreatPoint(tx, ty);
-		static const char * const cover_names[] = { "open", "trees", "building", "trench" };
+		static const char * const cover_names[] = { "open", "trees", "building", "trench", "bunker" };
 		std::string cover;
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *s = Soldier::Get(id);
@@ -411,6 +428,169 @@ static bool ConRtsCivilians(std::span<std::string_view> argv)
 	return true;
 }
 
+/**
+ * Describe the units being trained at a place.
+ * @param p The place.
+ * @return The text, empty if there is nothing to tell.
+ */
+static std::string RtsGetProductionText(const RtsProduction &p)
+{
+	std::string text;
+	for (RtsHire hire : p.queue) text += fmt::format("{}{}", text.empty() ? ", training: " : ", ", RtsGetHireInfo(hire).name);
+	if (!p.queue.empty()) text += fmt::format(" ({}/{})", p.progress, RtsGetHireInfo(p.queue.front()).ticks);
+	if (p.rally != INVALID_TILE) text += fmt::format(", rally {}x{}", TileX(p.rally), TileY(p.rally));
+	return text;
+}
+
+/**
+ * Show who holds the towns, or take the first town.
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsTowns(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Show who holds the towns, or choose your first town. Usage: 'rts_towns [claim <town>]'.");
+		return true;
+	}
+	if (argv.size() == 3 && argv[1] == "claim") {
+		auto id = ParseInteger<uint32_t>(argv[2], 0);
+		if (!id.has_value() || !Town::IsValidID(*id)) {
+			IConsolePrint(CC_ERROR, "Town does not exist.");
+			return true;
+		}
+		Command<Commands::RtsClaimTown>::Post(STR_ERROR_RTS_CAN_T_CLAIM, TownID(*id));
+		return true;
+	}
+	if (argv.size() != 1) return false;
+
+	for (const auto &[id, state] : _rts_towns) {
+		const Town *t = Town::GetIfValid(id);
+		if (t == nullptr) continue;
+		IConsolePrint(CC_DEFAULT, "Town {} at {}x{} (population {}): {}{}{}{}", id, TileX(t->xy), TileY(t->xy), t->cache.population,
+			state.IsNeutral() ? std::string{"neutral"} : RtsGetOwnerText(state.owner),
+			state.captor == CompanyID::Invalid() ? std::string{} : fmt::format(", being captured by {} ({}/{})", RtsGetOwnerText(state.captor), state.progress_capture, RTS_CAPTURE_WORK),
+			state.IsNeutral() ? std::string{} : fmt::format(", income {}", static_cast<int64_t>(RtsGetTownIncome(state))),
+			RtsGetProductionText(state));
+	}
+	return true;
+}
+
+/**
+ * Show the military buildings.
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsBuildings(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "List the military buildings. Usage: 'rts_buildings'.");
+		return true;
+	}
+
+	for (const RtsBuilding *b : RtsBuilding::Iterate()) {
+		const RtsBuildingInfo &info = b->GetInfo();
+		const Squad *garrison = b->type == RtsBuildingType::Pillbox ? RtsGetGarrison(b) : nullptr;
+		IConsolePrint(CC_DEFAULT, "Building {}: {} at {}x{}, {}, built {}/{}, {}/{} hp{}{}", b->index, info.name, TileX(b->tile), TileY(b->tile),
+			RtsGetOwnerText(b->GetOwner()), b->work, info.work, b->hp, info.hp,
+			garrison == nullptr ? std::string{} : fmt::format(", squad {} inside", garrison->index), RtsGetProductionText(*b));
+	}
+	IConsolePrint(CC_DEFAULT, "{} building(s)", RtsBuilding::GetNumItems());
+	return true;
+}
+
+/**
+ * Order a squad of engineers to build something (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsBuild(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Order a squad of engineers to build. Usage: 'rts_build <squad> barracks|workshop|depot|pillbox <tile x> <tile y>'.");
+		return true;
+	}
+	if (argv.size() != 5) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	auto type = RtsParseBuilding(argv[2]);
+	if (!id.has_value() || !Squad::IsValidID(*id) || !type.has_value()) {
+		IConsolePrint(CC_ERROR, "Squad or kind of building does not exist.");
+		return true;
+	}
+	TileIndex tile = ParseConsoleTile(argv[3], argv[4]);
+	if (tile == INVALID_TILE) return true;
+
+	Command<Commands::RtsBuild>::Post(STR_ERROR_RTS_CAN_T_BUILD, tile, *type, SquadID(*id));
+	return true;
+}
+
+/**
+ * Send a squad to a building: engineers work at it, others get into a pillbox (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsEnter(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Send a squad to a building, like a right click on it: engineers build or repair it, others get into a pillbox. Usage: 'rts_enter <squad> <building>'.");
+		return true;
+	}
+	if (argv.size() != 3) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[1], 0);
+	auto building = ParseInteger<uint32_t>(argv[2], 0);
+	if (!id.has_value() || !building.has_value() || !Squad::IsValidID(*id) || !RtsBuilding::IsValidID(*building)) {
+		IConsolePrint(CC_ERROR, "Squad or building does not exist.");
+		return true;
+	}
+	if (Squad::Get(*id)->weapon == RtsWeapon::Engineer && RtsBuilding::Get(*building)->NeedsWork()) {
+		Command<Commands::RtsWork>::Post(STR_ERROR_RTS_CAN_T_WORK, SquadID(*id), RtsBuildingID(*building));
+	} else {
+		Command<Commands::RtsEnter>::Post(STR_ERROR_RTS_CAN_T_BOARD, SquadID(*id), RtsBuildingID(*building));
+	}
+	return true;
+}
+
+/**
+ * Hire a unit, or choose where new units go (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsHire(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Hire a unit in a building or a town. Usage: 'rts_hire town|building <number> <unit>', 'rts_hire town|building <number> rally <tile x> <tile y>' or 'rts_hire town|building <number> cancel <position>'.");
+		IConsolePrint(CC_HELP, "Units: rifle, smg, mg, at, engineer, tank, car, apc.");
+		return true;
+	}
+	if (argv.size() < 4 || (argv[1] != "town" && argv[1] != "building")) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[2], 0);
+	const bool in_town = argv[1] == "town";
+	if (!id.has_value() || !(in_town ? Town::IsValidID(*id) : RtsBuilding::IsValidID(*id))) {
+		IConsolePrint(CC_ERROR, "Town or building does not exist.");
+		return true;
+	}
+	const TownID town = in_town ? TownID(*id) : TownID::Invalid();
+	const RtsBuildingID building = in_town ? RtsBuildingID::Invalid() : RtsBuildingID(*id);
+
+	if (argv[3] == "rally") {
+		if (argv.size() != 6) return false;
+		TileIndex tile = ParseConsoleTile(argv[4], argv[5]);
+		if (tile != INVALID_TILE) Command<Commands::RtsSetRally>::Post(STR_ERROR_RTS_CAN_T_SET_RALLY, building, town, tile);
+		return true;
+	}
+	if (argv[3] == "cancel") {
+		if (argv.size() != 5) return false;
+		auto position = ParseInteger<uint8_t>(argv[4], 0);
+		if (position.has_value()) Command<Commands::RtsCancelHire>::Post(STR_ERROR_RTS_CAN_T_CANCEL, building, town, *position);
+		return true;
+	}
+	auto hire = RtsParseHire(argv[3]);
+	if (!hire.has_value()) {
+		IConsolePrint(CC_ERROR, "Unknown unit '{}'.", argv[3]);
+		return true;
+	}
+	Command<Commands::RtsHire>::Post(STR_ERROR_RTS_CAN_T_HIRE, building, town, *hire);
+	return true;
+}
+
 /** Register the console commands of the RTS fork. Called once from IConsoleStdLibRegister(). */
 void RtsRegisterConsoleCommands()
 {
@@ -426,4 +606,9 @@ void RtsRegisterConsoleCommands()
 	IConsole::CmdRegister("rts_info", ConRtsInfo);
 	IConsole::CmdRegister("rts_fire", ConRtsFire);
 	IConsole::CmdRegister("rts_civilians", ConRtsCivilians);
+	IConsole::CmdRegister("rts_towns", ConRtsTowns);
+	IConsole::CmdRegister("rts_buildings", ConRtsBuildings);
+	IConsole::CmdRegister("rts_build", ConRtsBuild);
+	IConsole::CmdRegister("rts_enter", ConRtsEnter);
+	IConsole::CmdRegister("rts_hire", ConRtsHire);
 }

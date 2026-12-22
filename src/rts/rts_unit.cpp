@@ -22,6 +22,7 @@
 
 #include "../stdafx.h"
 #include "../core/pool_func.hpp"
+#include "../core/random_func.hpp"
 #include "../company_base.h"
 #include "../direction_func.h"
 #include "../landscape.h"
@@ -30,12 +31,14 @@
 #include "../zoom_func.h"
 #include "../timer/timer_game_tick.h"
 #include "rts_unit.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
+#include "rts_town.h"
 #include "rts_vehicle.h"
 
 #include "../safeguards.h"
@@ -77,6 +80,8 @@ static constexpr uint RTS_POSTS_FIGHT_INTERVAL = 64;
 static constexpr uint RTS_POSTS_IDLE_INTERVAL = 256;
 /** A digging soldier throws up a puff of dirt this often (in ticks); only for the picture. */
 static constexpr uint RTS_DIG_DUST_INTERVAL = 20;
+/** Engineers dig trenches this many times faster than other soldiers. */
+static constexpr uint RTS_ENGINEER_DIG_SPEED = 3;
 /** Step when checking that a soldier can walk straight from one point to another, in RTS units (2 world pixels). */
 static constexpr int RTS_WALK_CHECK_STEP = 32;
 
@@ -569,6 +574,8 @@ void Squad::ClearOrders()
 	this->dig_tiles.clear();
 	this->board = SquadID::Invalid();
 	this->board_wait = 0;
+	this->enter = RtsBuildingID::Invalid();
+	this->work = RtsBuildingID::Invalid();
 }
 
 /**
@@ -661,6 +668,9 @@ Point Squad::GetSoldierSpot(const Soldier *s) const
 		/* Next to the carrier: everybody to the door. */
 		const Squad *c = Squad::GetIfValid(this->board);
 		if (c != nullptr && this->board_wait > 0) return { c->x, c->y };
+		/* The same at the pillbox. */
+		const RtsBuilding *b = RtsBuilding::GetIfValid(this->enter);
+		if (b != nullptr && this->board_wait > 0) return b->GetCentre();
 		if (!this->dig_tiles.empty()) return this->GetDigSpot(s->slot);
 		if (s->has_post) return { s->post_x, s->post_y };
 	}
@@ -709,7 +719,9 @@ void Squad::UpdateEnemy()
 	} else {
 		const Squad *e = Squad::GetIfValid(this->enemy);
 		bool valid = e != nullptr && !e->IsAboard() && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
-		if (!valid || (TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL == 0) {
+		/* There can be a lot of militia: it only looks around now and then. */
+		const bool search = !valid && this->owner != RTS_MILITIA_OWNER;
+		if (search || (TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL == 0) {
 			/* Look for the nearest enemy squad. Enemies the weapon is not made for count as further away. */
 			const Squad *best = nullptr;
 			int64_t best_score = valid ? RtsDistanceSquared(this->x, this->y, e->x, e->y) * RtsTargetReluctance(this, e->type) : INT64_MAX;
@@ -785,6 +797,10 @@ void Squad::Tick()
 		this->RideAlong();
 		return;
 	}
+	if (this->IsInBunker()) {
+		this->BunkerTick();
+		return;
+	}
 
 	if (this->state == SquadState::NeedPath && _rts_path_budget > 0) {
 		_rts_path_budget--;
@@ -802,6 +818,9 @@ void Squad::Tick()
 
 	this->FollowBoardOrder();
 	if (this->IsAboard()) return;
+	this->FollowEnterOrder();
+	if (this->IsInBunker()) return;
+	const bool working = this->FollowWorkOrder();
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
@@ -809,7 +828,7 @@ void Squad::Tick()
 		this->Advance(squad_speed);
 	}
 
-	if (this->state == SquadState::Idle) {
+	if (this->state == SquadState::Idle && !working) {
 		if (!this->dig_tiles.empty()) this->DigTick();
 		if (this->dig_tiles.empty() && !Squad::IsValidID(this->enemy) && (this->fire_civ != CivilianID::Invalid() || this->fire_tile != INVALID_TILE)) {
 			/* Shooting at a civilian or a house, which do not shoot back: a firing line, so nobody stands in front of a friend. */
@@ -817,14 +836,15 @@ void Squad::Tick()
 		} else if (this->dig_tiles.empty()) {
 			/* Standing: find good places for the soldiers, and check them now and then. */
 			const uint interval = Squad::IsValidID(this->enemy) ? RTS_POSTS_FIGHT_INTERVAL : RTS_POSTS_IDLE_INTERVAL;
-			const bool check = (TimerGameTick::counter + this->index.base()) % interval == 0;
+			const bool check = (TimerGameTick::counter + this->index.base()) % interval == 0 && (this->owner != RTS_MILITIA_OWNER || Squad::IsValidID(this->enemy));
 			if ((this->need_posts || check) && _rts_post_budget > 0) {
 				_rts_post_budget--;
 				this->ChoosePosts();
 			}
 		}
 	}
-	const bool digging = this->state == SquadState::Idle && !this->dig_tiles.empty();
+	const bool digging = this->state == SquadState::Idle && !working && !this->dig_tiles.empty();
+	RtsBuilding *site = working ? RtsBuilding::GetIfValid(this->work) : nullptr;
 
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
@@ -832,6 +852,10 @@ void Squad::Tick()
 		if (!s->IsAlive()) continue;
 
 		Point spot = this->GetSoldierSpot(s);
+		if (site != nullptr) {
+			const Point wall = site->GetWorkSpot(this->x, this->y, s->slot, static_cast<uint>(this->soldiers.size()));
+			spot = RtsIsTileWalkable(RtsTileAt(wall.x, wall.y)) ? wall : Point{ this->x, this->y };
+		}
 		RtsGetDodgePoint(s, this->owner, spot);
 
 		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
@@ -844,8 +868,18 @@ void Squad::Tick()
 
 		/* Dig when in place and nobody to shoot at. */
 		s->digging = false;
+		if (site != nullptr && !s->moving && !RtsSoldierHasEnemyTarget(this, s) && site->NeedsWork() &&
+				site->GetDistanceSquared(s->x, s->y) <= static_cast<int64_t>(RTS_BUILDING_REACH) * RTS_BUILDING_REACH) {
+			site->AddWork();
+			s->digging = true;
+			s->anim++;
+			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
+				const Point f = RtsDirectionVector(s->direction);
+				RtsAddImpact(RtsEffectType::Dust, s->x + f.x * RTS_SUBPIXELS * 2 / 256, s->y + f.y * RTS_SUBPIXELS * 2 / 256, 0);
+			}
+		}
 		if (digging && in_place && !RtsSoldierHasEnemyTarget(this, s)) {
-			RtsAddTrenchWork(s->GetTile(), 1, this->dig_facing);
+			RtsAddTrenchWork(s->GetTile(), this->IsEngineers() ? RTS_ENGINEER_DIG_SPEED : 1, this->dig_facing);
 			s->digging = true;
 			s->anim++;
 			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
@@ -856,6 +890,79 @@ void Squad::Tick()
 
 		s->UpdateDrawCache();
 	}
+}
+
+/**
+ * Create a squad of soldiers. There must be room in the pools.
+ * @param owner The owner.
+ * @param tile Where it stands, walkable.
+ * @param weapon The weapon of the soldiers.
+ * @param soldiers Number of soldiers.
+ * @return The squad.
+ */
+Squad *RtsCreateSquad(Owner owner, TileIndex tile, RtsWeapon weapon, uint8_t soldiers)
+{
+	const int32_t cx = TileX(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+	const int32_t cy = TileY(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+	Squad *sq = Squad::Create(owner, weapon, cx, cy);
+	sq->full_size = soldiers;
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(weapon);
+
+	/* Reserve the slots first: the formation depends on the size of the squad. */
+	sq->soldiers.resize(soldiers, SoldierID::Invalid());
+	for (uint8_t slot = 0; slot < soldiers; slot++) {
+		Point spot = sq->GetWalkableFormationSpot(slot);
+		Soldier *s = Soldier::Create(sq->index, slot, spot.x, spot.y);
+		s->direction = sq->facing;
+		/* Not everybody ready to shoot at the same moment. */
+		s->cooldown = static_cast<uint16_t>(RandomRange(wi.reload));
+		sq->soldiers[slot] = s->index;
+		s->UpdateDrawCache();
+	}
+	return sq;
+}
+
+/**
+ * Create a vehicle. There must be room in the pools.
+ * @param owner The owner.
+ * @param tile Where it stands, walkable.
+ * @param type The kind of vehicle.
+ * @return Its squad.
+ */
+Squad *RtsCreateVehicle(Owner owner, TileIndex tile, RtsUnitType type)
+{
+	const int32_t cx = TileX(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+	const int32_t cy = TileY(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+	Squad *sq = Squad::Create(owner, RtsGetVehicleInfo(type).weapon, cx, cy);
+	sq->type = type;
+	sq->full_size = 1;
+	Soldier *v = Soldier::Create(sq->index, 0, cx, cy);
+	v->type = type;
+	v->hp = RtsUnitMaxHp(type);
+	v->direction = sq->facing;
+	v->turret = sq->facing;
+	sq->soldiers.push_back(v->index);
+	v->UpdateDrawCache();
+	return sq;
+}
+
+/**
+ * A new soldier joins a squad of infantry. There must be room in the pool.
+ * @param sq The squad.
+ * @param x X where he appears, in RTS units.
+ * @param y Y where he appears, in RTS units.
+ * @return The soldier.
+ */
+Soldier *RtsAddSoldier(Squad *sq, int32_t x, int32_t y)
+{
+	Soldier *s = Soldier::Create(sq->index, static_cast<uint8_t>(sq->soldiers.size()), x, y);
+	s->direction = sq->facing;
+	s->cooldown = static_cast<uint16_t>(RandomRange(RtsGetWeaponInfo(sq->weapon).reload));
+	s->in_bunker = sq->IsInBunker();
+	sq->soldiers.push_back(s->index);
+	sq->need_posts = true;
+	s->UpdateDrawCache();
+	return s;
 }
 
 /** Redraw all soldiers of the squad. */
@@ -880,7 +987,9 @@ void RtsGameTick()
 		sq->Tick();
 	}
 	RtsVehiclesMeetPeople();
+	RtsBuildingTick();
 	RtsRemoveDeadSoldiers();
+	RtsTownTick();
 	RtsWreckTick();
 	RtsCivilianTick();
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
@@ -898,7 +1007,8 @@ void RtsGameTick()
  */
 uint32_t RtsSyncChecksum()
 {
-	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty() && _rts_wrecks.empty()) return 0;
+	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty() && _rts_wrecks.empty() &&
+			RtsBuilding::GetNumItems() == 0 && _rts_towns.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -935,6 +1045,11 @@ uint32_t RtsSyncChecksum()
 		mix(sq->carrier.base());
 		mix(sq->board.base());
 		mix(sq->board_wait);
+		mix(sq->full_size);
+		mix(sq->town.base());
+		mix(sq->bunker.base());
+		mix(sq->enter.base());
+		mix(sq->work.base());
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -956,7 +1071,7 @@ uint32_t RtsSyncChecksum()
 		mix(s->second_burst);
 		mix(s->second_cooldown);
 	}
-	return RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))));
+	return RtsTownChecksum(RtsBuildingChecksum(RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))))));
 }
 
 /**
@@ -976,6 +1091,7 @@ void RtsChangeOwnership(CompanyID old_owner, CompanyID new_owner)
 			sq->MarkDirty();
 		}
 	}
+	RtsTownsChangeOwnership(old_owner, new_owner);
 }
 
 /** Rebuild the caches of the units after loading a game (or joining a network game). */
@@ -985,7 +1101,7 @@ void RtsAfterLoad()
 
 	/* Remove units that refer to things that do not exist (damaged savegame). */
 	for (Squad *sq : Squad::Iterate()) {
-		if (!Company::IsValidID(sq->owner) && sq->owner != RTS_HOSTILE_OWNER) delete sq;
+		if (!Company::IsValidID(sq->owner) && sq->owner != RTS_HOSTILE_OWNER && sq->owner != RTS_MILITIA_OWNER) delete sq;
 	}
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!Squad::IsValidID(s->squad)) delete s;
@@ -999,11 +1115,20 @@ void RtsAfterLoad()
 		if (sq->path_pos > sq->path.size()) sq->path_pos = static_cast<uint16_t>(sq->path.size());
 		if (sq->type >= RtsUnitType::End) sq->type = RtsUnitType::Infantry;
 		if (sq->weapon >= RtsWeapon::End) sq->weapon = RtsWeapon::Rifle;
+		/* Vehicles always have the weapon of their kind; its number changed when engineers were added in version 7. */
+		if (sq->IsVehicle()) sq->weapon = RtsGetVehicleInfo(sq->type).weapon;
+		sq->full_size = std::max(sq->full_size, static_cast<uint8_t>(sq->soldiers.size()));
 		for (SoldierID id : sq->soldiers) Soldier::Get(id)->type = sq->type;
 		if (!IsValidDirection(sq->dig_facing)) sq->dig_facing = Direction::NE;
 		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
+	RtsBuildingAfterLoad();
+	RtsTownAfterLoad();
 	for (Squad *sq : Squad::Iterate()) {
+		if (!RtsBuilding::IsValidID(sq->bunker)) sq->bunker = RtsBuildingID::Invalid();
+		if (!RtsBuilding::IsValidID(sq->enter)) sq->enter = RtsBuildingID::Invalid();
+		if (!RtsBuilding::IsValidID(sq->work)) sq->work = RtsBuildingID::Invalid();
+		for (SoldierID id : sq->soldiers) Soldier::Get(id)->in_bunker = sq->IsInBunker();
 		if (!Squad::IsValidID(sq->target)) sq->target = SquadID::Invalid();
 		if (!Squad::IsValidID(sq->enemy)) sq->enemy = SquadID::Invalid();
 		if (!Squad::IsValidID(sq->board)) sq->board = SquadID::Invalid();

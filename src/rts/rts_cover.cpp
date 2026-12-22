@@ -9,11 +9,12 @@
  * @file rts_cover.cpp Cover of the RTS units: buildings, trees and trenches, and the line of fire.
  *
  * Model of cover:
+ *  - a soldier in a pillbox (see rts_building.cpp) has the best cover, from every side;
  *  - a soldier in a trench (close to its line) is covered from every side; so is a soldier among trees, but less;
  *  - a soldier standing close to the edge of his tile "hugs" the neighbouring tile. When that
  *    tile is a building or trees and the shooter is on that side, it covers him;
  *  - a bullet that would hit a covered soldier hits the cover instead, with a chance that
- *    depends on the kind of cover (trench best, building, trees worst);
+ *    depends on the kind of cover (pillbox and trench best, building, trees worst);
  *  - a soldier can lean out past the corner of a building he hugs: a line of fire may cut
  *    through the corner of a hugged building, but not through the whole building. So a
  *    soldier near the corner of a house shoots and is shot at, covered by the house, and
@@ -32,6 +33,7 @@
 #include "../station_map.h"
 #include "../tile_map.h"
 #include "../viewport_func.h"
+#include "rts_building.h"
 #include "rts_cover.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
@@ -53,6 +55,7 @@ static constexpr uint _rts_cover_miss_chance[] = {
 	20, // Trees
 	40, // Building
 	60, // Trench
+	85, // Bunker
 };
 static_assert(std::size(_rts_cover_miss_chance) == to_underlying(RtsCover::End));
 
@@ -197,6 +200,7 @@ bool RtsHasLineOfFire(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 RtsCoverInfo RtsGetCover(int32_t x, int32_t y, int32_t sx, int32_t sy)
 {
 	const TileIndex own = RtsTileAt(x, y);
+	if (RtsIsBunkerTile(own)) return { RtsCover::Bunker, own };
 	if (RtsIsInTrench(x, y)) return { RtsCover::Trench, own };
 
 	/* Behind a burnt out vehicle: as good as a house. */

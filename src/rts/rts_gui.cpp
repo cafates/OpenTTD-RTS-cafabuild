@@ -16,6 +16,10 @@
  *  - right click on an enemy soldier or vehicle: the selected squads attack it;
  *  - right click on an own armoured personnel carrier: a selected squad gets in;
  *  - U, or right click on the carrier when only it is selected: the squad inside gets out;
+ *  - left click on the flag of a town or on a military building: its window;
+ *  - right click with engineers on an own building: they build or repair it;
+ *  - right click with infantry on an own pillbox: the squad gets in (U: out again);
+ *  - right click on an enemy building: the selected squads shoot at it;
  *  - Shift + right click on a civilian or a house: the selected squads shoot at it on purpose.
  *    Dragging with the right button still scrolls the map as usual, but only once the
  *    mouse moved a few pixels: a shaky click does not move the map and still gives the order.
@@ -32,12 +36,17 @@
 #include "../palette_func.h"
 #include "../tile_map.h"
 #include "../tilehighlight_type.h"
+#include "../town.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
 #include "../zoom_func.h"
 #include "rts_gui.h"
+#include "rts_base_gui.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
+#include "rts_combat.h"
+#include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 #include "rts_cmd.h"
@@ -106,13 +115,14 @@ static bool RtsIsOwnSquad(const Squad *sq)
 }
 
 /**
- * Palette of the uniforms of an owner: the company colour, grey for the test enemies.
+ * Palette of the uniforms of an owner: the company colour, brown for the militia, grey for the test enemies.
  * @param owner The owner.
  * @return The palette.
  */
 PaletteID RtsGetOwnerPalette(Owner owner)
 {
 	if (Company::IsValidID(owner)) return GetCompanyPalette(owner);
+	if (owner == RTS_MILITIA_OWNER) return GetColourPalette(Colours::Brown);
 	/* Test enemies: grey, or white if the local company is grey itself. */
 	Colours colour = Colours::Grey;
 	if (Company::IsValidID(_local_company) && Company::Get(_local_company)->colour == Colours::Grey) colour = Colours::White;
@@ -147,6 +157,10 @@ static std::optional<std::tuple<int, int, int>> RtsFireMarkerPos(const Squad *sq
 		int wy = c->WorldY();
 		return std::make_tuple(wx, wy, GetSlopePixelZ(Clamp<int>(wx, 0, Map::MaxX() * TILE_SIZE), Clamp<int>(wy, 0, Map::MaxY() * TILE_SIZE)));
 	}
+	if (const RtsBuilding *b = RtsGetBuildingAt(sq->fire_tile); b != nullptr) {
+		const Point centre = b->GetCentre();
+		return std::make_tuple(centre.x / RTS_SUBPIXELS, centre.y / RTS_SUBPIXELS, GetTileMaxPixelZ(b->tile) + 8);
+	}
 	if (sq->fire_tile != INVALID_TILE && sq->fire_tile < Map::Size() && IsTileType(sq->fire_tile, TileType::House)) {
 		/* Above the house: higher, so it is not hidden by the building. */
 		int wx = TileX(sq->fire_tile) * TILE_SIZE + TILE_SIZE / 2;
@@ -157,17 +171,25 @@ static std::optional<std::tuple<int, int, int>> RtsFireMarkerPos(const Squad *sq
 }
 
 /**
+ * Redraw the flag at a destination or rally point.
+ * @param tile The tile, or INVALID_TILE.
+ */
+void RtsMarkRallyDirty(TileIndex tile)
+{
+	if (tile >= Map::Size()) return;
+	int wx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
+	int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
+	Point pt = RemapCoords(wx, wy, GetSlopePixelZ(wx, wy));
+	MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
+}
+
+/**
  * Redraw the destination flag and the attack marker of a squad.
  * @param sq The squad.
  */
 static void RtsMarkDestDirty(const Squad *sq)
 {
-	if (sq->dest != INVALID_TILE) {
-		int wx = TileX(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
-		int wy = TileY(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
-		Point pt = RemapCoords(wx, wy, GetSlopePixelZ(wx, wy));
-		MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
-	}
+	RtsMarkRallyDirty(sq->dest);
 	const Squad *target = Squad::GetIfValid(sq->target);
 	if (target != nullptr) {
 		auto [wx, wy, wz] = RtsAttackMarkerPos(target);
@@ -332,6 +354,50 @@ static void RtsAddVehicleToViewport(const Soldier *v, const Squad *sq)
 }
 
 /**
+ * Add the military buildings to a part of a viewport that is being drawn.
+ * @param l Left of the area, in viewport coordinates.
+ * @param t Top of the area.
+ * @param r Right of the area.
+ * @param b Bottom of the area.
+ */
+static void RtsAddBuildingsToViewport(int l, int t, int r, int b)
+{
+	for (const RtsBuilding *building : RtsBuilding::Iterate()) {
+		const RtsBuildingInfo &bi = building->GetInfo();
+		const int wx = TileX(building->tile) * TILE_SIZE;
+		const int wy = TileY(building->tile) * TILE_SIZE;
+		const int wz = GetTileMaxPixelZ(building->tile);
+		const uint8_t size = bi.size * TILE_SIZE;
+		const Point pt = RemapCoords(wx, wy, wz);
+		if (pt.x + (2 * size + 4) * RTS_ZB < l || pt.x - (2 * size + 4) * RTS_ZB > r || pt.y + (2 * size + 4) * RTS_ZB < t || pt.y - (bi.height + 12) * RTS_ZB > b) continue;
+
+		const uint stage = building->IsFinished() ? 2 : (building->work * 2 / bi.work);
+		const SpriteBounds bounds{{0, 0, 0}, {size, size, bi.height}, {0, 0, 0}};
+		AddSortableSpriteToDraw(SPR_RTS_BUILDING + to_underlying(building->type) * RTS_BUILDING_STAGES + stage, RtsGetOwnerPalette(building->GetOwner()), wx, wy, wz, bounds);
+	}
+}
+
+/**
+ * Add the flags in the centres of the towns to a part of a viewport that is being drawn. The flags of neutral towns are white.
+ * @param l Left of the area, in viewport coordinates.
+ * @param t Top of the area.
+ * @param r Right of the area.
+ * @param b Bottom of the area.
+ */
+static void RtsAddTownFlagsToViewport(int l, int t, int r, int b)
+{
+	static const SpriteBounds bounds{{0, 0, 0}, {1, 1, 20}, {}};
+	for (const auto &[town, state] : _rts_towns) {
+		if (!Town::IsValidID(town)) continue;
+		const Point p = RtsGetFlagPoint(town);
+		const int wz = GetSlopePixelZ(p.x, p.y);
+		const Point pt = RemapCoords(p.x, p.y, wz);
+		if (pt.x + 20 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 34 * RTS_ZB > b) continue;
+		AddSortableSpriteToDraw(SPR_RTS_TOWN_FLAG, state.IsNeutral() ? GetColourPalette(Colours::White) : RtsGetOwnerPalette(state.owner), p.x, p.y, wz, bounds);
+	}
+}
+
+/**
  * Add the RTS units to a part of a viewport that is being drawn.
  * @param dpi Area being drawn, in viewport coordinates.
  */
@@ -344,11 +410,8 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 
 	if (!_rts_trenches.empty()) RtsAddTrenchesToViewport(l, t, r, b);
 	if (!_rts_wrecks.empty()) RtsAddWrecksToViewport(l, t, r, b);
-
-	if (Soldier::GetNumItems() == 0) {
-		RtsEffectsAddToViewport(dpi);
-		return;
-	}
+	RtsAddBuildingsToViewport(l, t, r, b);
+	RtsAddTownFlagsToViewport(l, t, r, b);
 
 	/* The box is one world pixel behind the soldier, so it sorts well against buildings. */
 	static const SpriteBounds bounds{{-1, -1, 0}, {2, 2, 10}, {1, 1, 0}};
@@ -371,13 +434,8 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		AddSortableSpriteToDrawShifted(image, RtsGetCivilianPalette(c->look), wx, wy, c->z, bounds, shift);
 	}
 
-	if (Soldier::GetNumItems() == 0) {
-		RtsEffectsAddToViewport(dpi);
-		return;
-	}
-
 	for (const Soldier *s : Soldier::Iterate()) {
-		if (s->aboard || s->coord.right < l || s->coord.left > r || s->coord.bottom < t || s->coord.top > b) continue;
+		if (s->aboard || s->in_bunker || s->coord.right < l || s->coord.left > r || s->coord.bottom < t || s->coord.top > b) continue;
 
 		const Squad *sq = Squad::GetIfValid(s->squad);
 		if (sq == nullptr) continue;
@@ -425,17 +483,20 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 
 	/* Destination flags of the selected squads that are on their way. */
 	static const SpriteBounds flag_bounds{{0, 0, 0}, {1, 1, 10}, {}};
-	for (SquadID id : _rts_selection) {
-		const Squad *sq = Squad::GetIfValid(id);
-		if (!RtsIsOwnSquad(sq) || sq->dest == INVALID_TILE) continue;
-
-		int wx = TileX(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
-		int wy = TileY(sq->dest) * TILE_SIZE + TILE_SIZE / 2;
+	auto add_flag = [&](TileIndex tile) {
+		int wx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
+		int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
 		int wz = GetSlopePixelZ(wx, wy);
 		Point pt = RemapCoords(wx, wy, wz);
-		if (pt.x + 10 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 14 * RTS_ZB > b) continue;
-		AddSortableSpriteToDraw(SPR_RTS_DEST_FLAG, GetCompanyPalette(sq->owner), wx, wy, wz, flag_bounds);
+		if (pt.x + 10 * RTS_ZB < l || pt.x - 4 * RTS_ZB > r || pt.y + 4 * RTS_ZB < t || pt.y - 14 * RTS_ZB > b) return;
+		AddSortableSpriteToDraw(SPR_RTS_DEST_FLAG, RtsGetOwnerPalette(_local_company), wx, wy, wz, flag_bounds);
+	};
+	for (SquadID id : _rts_selection) {
+		const Squad *sq = Squad::GetIfValid(id);
+		if (RtsIsOwnSquad(sq) && sq->dest != INVALID_TILE) add_flag(sq->dest);
 	}
+	/* And the rally points of the places whose windows are open. */
+	for (TileIndex tile : RtsGetShownRallyPoints()) add_flag(tile);
 
 	/* Markers above the squads, civilians and houses that the selected squads attack. */
 	static const SpriteBounds marker_bounds{{0, 0, RTS_ATTACK_MARKER_HEIGHT}, {1, 1, 1}, {}};
@@ -491,7 +552,7 @@ static void RtsDrawHealthBars(const Viewport &vp)
 	const int height = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
 	for (const Soldier *s : Soldier::Iterate()) {
 		const uint max_hp = RtsUnitMaxHp(s->type);
-		if (s->hp >= max_hp || !s->IsOnMap()) continue;
+		if (s->hp >= max_hp || !s->IsOnMap() || s->in_bunker) continue;
 		const int width = UnScaleByZoom((s->IsVehicle() ? 18 : 8) * RTS_ZB, vp.zoom);
 		const int above = (s->IsVehicle() ? 21 : 14) * RTS_ZB;
 		const Point &pt = s->screen;
@@ -508,7 +569,76 @@ static void RtsDrawHealthBars(const Viewport &vp)
 }
 
 /**
- * Draw the passengers of the carriers of the local company: a white pip per soldier above the vehicle.
+ * Where the marks above a military building start.
+ * @param b The building.
+ * @return The point in viewport coordinates: the middle of the building, at the height of its roof.
+ */
+static Point RtsAboveBuilding(const RtsBuilding *b)
+{
+	const Point centre = b->GetCentre();
+	return RemapCoords(centre.x / RTS_SUBPIXELS, centre.y / RTS_SUBPIXELS, GetTileMaxPixelZ(b->tile) + b->GetInfo().height);
+}
+
+/**
+ * Draw a bar on top of a viewport.
+ * @param vp The viewport being drawn.
+ * @param pt The middle of the bar in viewport coordinates.
+ * @param size Width of the bar in world pixels.
+ * @param part How much of the bar is filled.
+ * @param full What a full bar stands for.
+ * @param colour Colour of the filled part.
+ */
+static void RtsDrawBar(const Viewport &vp, const Point &pt, int size, uint part, uint full, PixelColour colour)
+{
+	if (pt.x < vp.virtual_left - size * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + size * RTS_ZB ||
+			pt.y < vp.virtual_top || pt.y > vp.virtual_top + vp.virtual_height) return;
+	const int width = UnScaleByZoom(size * RTS_ZB, vp.zoom);
+	const int height = std::max(1, UnScaleByZoom(2 * RTS_ZB, vp.zoom));
+	const int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - width / 2;
+	const int top = UnScaleByZoom(pt.y - vp.virtual_top, vp.zoom) + vp.top;
+	const int filled = std::max(1, static_cast<int>(static_cast<uint64_t>(width) * std::min(part, full) / full));
+	GfxFillRect(left - 1, top - 1, left + width, top + height, PC_BLACK);
+	GfxFillRect(left, top, left + filled - 1, top + height - 1, colour);
+}
+
+/**
+ * Draw the state of the buildings and towns: construction or damage, the unit in training of own places, captures.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawPlaceBars(const Viewport &vp)
+{
+	if (vp.zoom > ZoomLevel::Out4x) return;
+
+	for (const RtsBuilding *b : RtsBuilding::Iterate()) {
+		const RtsBuildingInfo &bi = b->GetInfo();
+		const Point pt = RtsAboveBuilding(b);
+		const int size = bi.size * 14;
+		if (!b->IsFinished()) {
+			RtsDrawBar(vp, { pt.x, pt.y - 4 * RTS_ZB }, size, b->work, bi.work, PC_YELLOW);
+		} else if (b->GetOwner() == _local_company && !b->queue.empty()) {
+			RtsDrawBar(vp, { pt.x, pt.y - 4 * RTS_ZB }, size, b->progress, RtsGetHireInfo(b->queue.front()).ticks, PC_LIGHT_BLUE);
+		}
+		/* A site always has few hit points: only show when it was hit. */
+		if (b->IsFinished() && b->hp < bi.hp) RtsDrawBar(vp, { pt.x, pt.y - 8 * RTS_ZB }, size, b->hp, bi.hp, b->hp > bi.hp / 2 ? PC_GREEN : (b->hp > bi.hp / 4 ? PC_YELLOW : PC_RED));
+	}
+
+	for (const auto &[town, t] : _rts_towns) {
+		if (!Town::IsValidID(town)) continue;
+		const Point p = RtsGetFlagPoint(town);
+		Point pt = RemapCoords(p.x, p.y, GetSlopePixelZ(p.x, p.y));
+		pt.x += 6 * RTS_ZB;
+		if (t.progress_capture > 0 && Company::IsValidID(t.captor)) {
+			RtsDrawBar(vp, { pt.x, pt.y - 38 * RTS_ZB }, 28, t.progress_capture, RTS_CAPTURE_WORK, GetColourGradient(_company_colours[t.captor], Shade::Light));
+		}
+		if (t.owner == _local_company && !t.queue.empty()) {
+			RtsDrawBar(vp, { pt.x, pt.y - 34 * RTS_ZB }, 28, t.progress, RtsGetHireInfo(t.queue.front()).ticks, PC_LIGHT_BLUE);
+		}
+	}
+}
+
+/**
+ * Draw the passengers of the carriers and the garrisons of the pillboxes of the local company: a white pip per soldier
+ * above the vehicle or building.
  * @param vp The viewport being drawn.
  */
 static void RtsDrawPassengers(const Viewport &vp)
@@ -519,10 +649,17 @@ static void RtsDrawPassengers(const Viewport &vp)
 	const int pip = std::max(1, UnScaleByZoom(2 * RTS_ZB, vp.zoom));
 	const int gap = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
 	for (const Squad *sq : Squad::Iterate()) {
-		if (!sq->IsAboard() || !RtsIsOwnSquad(sq)) continue;
-		const Squad *c = Squad::GetIfValid(sq->carrier);
-		if (c == nullptr || c->soldiers.empty()) continue;
-		const Point &pt = Soldier::Get(c->soldiers.front())->screen;
+		if (!RtsIsOwnSquad(sq)) continue;
+		Point pt;
+		if (const RtsBuilding *b = RtsBuilding::GetIfValid(sq->bunker); b != nullptr) {
+			pt = RtsAboveBuilding(b);
+			pt.y += 14 * RTS_ZB;
+		} else {
+			if (!sq->IsAboard()) continue;
+			const Squad *c = Squad::GetIfValid(sq->carrier);
+			if (c == nullptr || c->soldiers.empty()) continue;
+			pt = Soldier::Get(c->soldiers.front())->screen;
+		}
 		if (pt.x < vp.virtual_left - 24 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 24 * RTS_ZB ||
 				pt.y < vp.virtual_top || pt.y - 32 * RTS_ZB > vp.virtual_top + vp.virtual_height) continue;
 
@@ -533,7 +670,7 @@ static void RtsDrawPassengers(const Viewport &vp)
 			const int left = UnScaleByZoom(pt.x - vp.virtual_left, vp.zoom) + vp.left - (in_row * (pip + gap) - gap) / 2 + (i % PER_ROW) * (pip + gap);
 			const int top = UnScaleByZoom(pt.y - 25 * RTS_ZB - vp.virtual_top, vp.zoom) + vp.top - row * (pip + gap);
 			GfxFillRect(left - 1, top - 1, left + pip, top + pip, PC_BLACK);
-			GfxFillRect(left, top, left + pip - 1, top + pip - 1, PC_WHITE);
+			GfxFillRect(left, top, left + pip - 1, top + pip - 1, sq->IsInBunker() && RtsIsSquadSelected(sq->index) ? PC_YELLOW : PC_WHITE);
 		}
 	}
 }
@@ -552,7 +689,7 @@ static void RtsDrawCoverMarks(const Viewport &vp)
 	const int above = 17 * RTS_ZB;
 	for (SquadID id : _rts_selection) {
 		const Squad *sq = Squad::GetIfValid(id);
-		if (!RtsIsOwnSquad(sq) || sq->IsVehicle()) continue;
+		if (!RtsIsOwnSquad(sq) || sq->IsVehicle() || sq->IsInBunker()) continue;
 		int32_t tx;
 		int32_t ty;
 		sq->GetThreatPoint(tx, ty);
@@ -586,6 +723,7 @@ static void RtsDrawCoverMarks(const Viewport &vp)
 void RtsViewportDrawOverlay(const Viewport &vp)
 {
 	RtsEffectsDrawOverlay(vp);
+	RtsDrawPlaceBars(vp);
 	if (Soldier::GetNumItems() != 0) {
 		RtsDrawHealthBars(vp);
 		RtsDrawPassengers(vp);
@@ -723,7 +861,49 @@ static TileIndex RtsFindHouseAt(const Viewport &vp, int x, int y)
 }
 
 /**
- * Left click in a viewport. Selects the squad of a clicked soldier.
+ * Find a military building under a screen position.
+ * @param vp The viewport.
+ * @param x Screen X.
+ * @param y Screen Y.
+ * @return The building, or \c nullptr.
+ */
+static const RtsBuilding *RtsFindBuildingAt(const Viewport &vp, int x, int y)
+{
+	if (RtsBuilding::GetNumItems() == 0) return nullptr;
+	/* The ground below the wall or roof that was clicked is further down on the screen. Buildings in front come first. */
+	constexpr int MAX_HEIGHT = 24;
+	constexpr int STEP = 2;
+	for (int height = MAX_HEIGHT; height >= 0; height -= STEP) {
+		const Point pt = TranslateXYToTileCoord(vp, x, y + UnScaleByZoom(height * RTS_ZB, vp.zoom), false);
+		if (pt.x < 0 || pt.y < 0) continue;
+		const RtsBuilding *b = RtsGetBuildingAt(TileVirtXY(pt.x, pt.y));
+		if (b != nullptr && b->GetInfo().height >= height) return b;
+	}
+	return nullptr;
+}
+
+/**
+ * Find the flag of a town under a screen position.
+ * @param vp The viewport.
+ * @param x Screen X.
+ * @param y Screen Y.
+ * @return The town, or TownID::Invalid().
+ */
+static TownID RtsFindTownFlagAt(const Viewport &vp, int x, int y)
+{
+	const Point p = RtsScreenToViewport(vp, x, y);
+	const int margin = ScaleByZoom(4, vp.zoom);
+	for (const auto &[town, t] : _rts_towns) {
+		if (!Town::IsValidID(town)) continue;
+		const Point f = RtsGetFlagPoint(town);
+		const Point pt = RemapCoords(f.x, f.y, GetSlopePixelZ(f.x, f.y));
+		if (p.x >= pt.x - 2 * RTS_ZB - margin && p.x <= pt.x + 18 * RTS_ZB + margin && p.y >= pt.y - 32 * RTS_ZB - margin && p.y <= pt.y + RTS_ZB + margin) return town;
+	}
+	return TownID::Invalid();
+}
+
+/**
+ * Left click in a viewport. Selects the squad of a clicked soldier, or opens the window of a military building or a town.
  * @param vp The viewport.
  * @param x Screen X.
  * @param y Screen Y.
@@ -734,9 +914,24 @@ bool RtsHandleViewportClick(const Viewport &vp, int x, int y)
 	if (!RtsControlsAvailable()) return false;
 
 	const Soldier *s = RtsFindSoldierAt(vp, x, y, false);
-	if (s == nullptr) return false;
+	/* A click on a pillbox selects the squad inside, a second one opens the window of the pillbox. */
+	const RtsBuilding *b = s == nullptr || s->in_bunker ? RtsFindBuildingAt(vp, x, y) : nullptr;
+	const Squad *sq = s == nullptr ? nullptr : Squad::Get(s->squad);
+	if (b != nullptr && b->type == RtsBuildingType::Pillbox) {
+		const Squad *garrison = RtsGetGarrison(b);
+		if (RtsIsOwnSquad(garrison)) sq = garrison;
+	}
+	if (sq == nullptr || (b != nullptr && !_shift_pressed && RtsIsSquadSelected(sq->index))) {
+		if (b != nullptr) {
+			ShowRtsBuildingWindow(b->index);
+			return true;
+		}
+		const TownID town = RtsFindTownFlagAt(vp, x, y);
+		if (town == TownID::Invalid()) return false;
+		ShowRtsTownWindow(town);
+		return true;
+	}
 
-	const Squad *sq = Squad::Get(s->squad);
 	if (_shift_pressed) {
 		if (RtsIsSquadSelected(sq->index)) {
 			RtsUnselect(sq);
@@ -826,6 +1021,35 @@ static bool RtsOrderCarrier(const Squad *carrier, const std::vector<SquadID> &sq
 }
 
 /**
+ * Right click on a military building: shoot at it, build or repair it, or get in.
+ * @param b The building.
+ * @param[in,out] squads The selected squads; those that got an order here are removed.
+ */
+static void RtsOrderAtBuilding(const RtsBuilding *b, std::vector<SquadID> &squads)
+{
+	const Owner owner = b->GetOwner();
+	bool inside = b->type != RtsBuildingType::Pillbox || !b->IsFinished() || RtsGetGarrison(b) != nullptr;
+	std::erase_if(squads, [&](SquadID id) {
+		const Squad *sq = Squad::Get(id);
+		if (RtsAreEnemies(_local_company, owner)) {
+			Command<Commands::RtsFireAt>::Post(STR_ERROR_RTS_CAN_T_SHOOT, id, CivilianID::Invalid(), b->tile);
+			return true;
+		}
+		if (sq->bunker == b->index) return true; // It is there already.
+		if (sq->IsEngineers() && b->NeedsWork()) {
+			Command<Commands::RtsWork>::Post(STR_ERROR_RTS_CAN_T_WORK, id, b->index);
+			return true;
+		}
+		if (!sq->IsVehicle() && !inside) {
+			inside = true;
+			Command<Commands::RtsEnter>::Post(STR_ERROR_RTS_CAN_T_BOARD, id, b->index);
+			return true;
+		}
+		return false;
+	});
+}
+
+/**
  * Send the selected squads to the clicked place. Several squads get neighbouring tiles.
  * @param vp The viewport.
  * @param x Screen X.
@@ -850,6 +1074,12 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 			Command<Commands::RtsAttackSquad>::Post(STR_ERROR_RTS_CAN_T_ATTACK, id, enemy->squad);
 		}
 		return;
+	}
+
+	const RtsBuilding *building = RtsFindBuildingAt(vp, x, y);
+	if (building != nullptr) {
+		RtsOrderAtBuilding(building, squads);
+		if (squads.empty()) return;
 	}
 
 	/* Shift: shoot at a civilian or a house on purpose. */
@@ -894,7 +1124,7 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 
 /**
  * A key was pressed and no window wanted it. Orders for the selected squads:
- * D digs a trench where the squad stands, U lets the squad out of a carrier.
+ * D digs a trench where the squad stands, U lets the squad out of a carrier or pillbox.
  * @param keycode The key code, with modifiers.
  * @return EventState::Handled if the key was used.
  */
@@ -907,7 +1137,7 @@ EventState RtsHandleKeypress(uint16_t keycode)
 		const Squad *sq = Squad::GetIfValid(id);
 		if (!RtsIsOwnSquad(sq)) continue;
 		if (keycode == 'U') {
-			if (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr) continue;
+			if (!sq->IsInBunker() && (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr)) continue;
 			Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, id);
 			any = true;
 			continue;
@@ -943,6 +1173,8 @@ void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y)
  */
 EventState RtsHandleMouseLoop()
 {
+	RtsUpdateBuildMenu(_rts_selection);
+
 	if (_rts_right.pending && _right_button_down) {
 		/* Right button held: hold the mouse movement back from the map scrolling until it is clearly a drag. */
 		_rts_right.moved.x += _cursor.delta.x;

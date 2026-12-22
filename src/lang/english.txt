@@ -6093,3 +6093,71 @@ STR_ERROR_RTS_NO_ROOM                                           :there is no roo
 STR_ERROR_RTS_CARRIER_FULL                                      :there is a squad inside already, or on its way
 STR_ERROR_RTS_CAN_T_UNLOAD                                      :Can't let the squad out...
 STR_ERROR_RTS_CARRIER_EMPTY                                     :there is nobody inside
+
+# OpenTTD RTS: military buildings and towns
+STR_RTS_BUILDING                                                :Military building
+STR_RTS_BUILDING_BARRACKS                                       :Barracks
+STR_RTS_BUILDING_WORKSHOP                                       :Workshop
+STR_RTS_BUILDING_DEPOT                                          :Depot
+STR_RTS_BUILDING_PILLBOX                                        :Pillbox
+STR_RTS_BUILDING_BARRACKS_INFO                                  :Trains infantry
+STR_RTS_BUILDING_WORKSHOP_INFO                                  :Builds vehicles and repairs those nearby
+STR_RTS_BUILDING_DEPOT_INFO                                     :Heals and refills the squads nearby
+STR_RTS_BUILDING_PILLBOX_INFO                                   :One squad can get in: the best cover
+STR_RTS_HIRE_RIFLES                                             :Rifle squad
+STR_RTS_HIRE_SMGS                                               :Submachine gun squad
+STR_RTS_HIRE_MGS                                                :Machine gun squad
+STR_RTS_HIRE_LAUNCHERS                                          :Rocket launcher squad
+STR_RTS_HIRE_ENGINEERS                                          :Engineers
+STR_RTS_HIRE_TANK                                               :Tank
+STR_RTS_HIRE_CAR                                                :Armoured car
+STR_RTS_HIRE_APC                                                :Armoured personnel carrier
+STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} s
+STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Hire this unit. It is paid at once and appears here when it is ready
+STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}
+STR_RTS_PLACE_BUILDING_CAPTION                                  :{WHITE}{STRING}
+STR_RTS_PLACE_LOCATION_TOOLTIP                                  :{BLACK}Centre the main view here
+STR_RTS_PLACE_OWNER                                             :{BLACK}Owner: {GOLD}{COMPANY}
+STR_RTS_PLACE_NEUTRAL                                           :{BLACK}Nobody holds this town
+STR_RTS_PLACE_MILITIA                                           :{BLACK}Militia: {GOLD}{COMMA} soldier{P "" s}
+STR_RTS_PLACE_INCOME                                            :{BLACK}Income a minute: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_CAPTURE                                           :{RED}Captured by {COMPANY}: {NUM}%
+STR_RTS_PLACE_CONDITION                                         :{BLACK}Condition: {GOLD}{NUM}%
+STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Under construction: {GOLD}{NUM}%
+STR_RTS_PLACE_TOWN                                              :{BLACK}Belongs to {GOLD}{TOWN}
+STR_RTS_PLACE_GARRISON                                          :{BLACK}Inside: {GOLD}{COMMA} soldier{P "" s}
+STR_RTS_PLACE_QUEUE_EMPTY                                       :{BLACK}Nobody is in training
+STR_RTS_PLACE_QUEUE_FIRST                                       :{BLACK}{STRING}: {NUM}%
+STR_RTS_PLACE_QUEUE_LINE                                        :{BLACK}{STRING}
+STR_RTS_PLACE_QUEUE_TOOLTIP                                     :{BLACK}Units in training. Click on a unit to cancel it and get the money back
+STR_RTS_PLACE_CLAIM                                             :{BLACK}Choose as first town
+STR_RTS_PLACE_CLAIM_TOOLTIP                                     :{BLACK}Make this your first town. You get engineers and a rifle squad here
+STR_RTS_PLACE_RALLY                                             :{BLACK}Rally point
+STR_RTS_PLACE_RALLY_TOOLTIP                                     :{BLACK}Choose where new units go. Ctrl+Click to let them wait at the door
+STR_RTS_PLACE_LEAVE                                             :{BLACK}Leave (U)
+STR_RTS_PLACE_LEAVE_TOOLTIP                                     :{BLACK}The squad inside gets out
+STR_RTS_BUILD_CAPTION                                           :{WHITE}Engineers
+STR_RTS_BUILD_BUTTON                                            :{STRING}: {CURRENCY_LONG}
+STR_RTS_BUILD_BARRACKS_TOOLTIP                                  :{BLACK}Trains infantry. Only near your own town; whoever captures the town gets it
+STR_RTS_BUILD_WORKSHOP_TOOLTIP                                  :{BLACK}Builds vehicles and repairs those nearby. Only near your own town; whoever captures the town gets it
+STR_RTS_BUILD_DEPOT_TOOLTIP                                     :{BLACK}Heals the squads nearby and sends them new soldiers for money. Can be built anywhere
+STR_RTS_BUILD_PILLBOX_TOOLTIP                                   :{BLACK}One squad can get in and shoot from the best cover. Can be built anywhere
+STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Can't build here...
+STR_ERROR_RTS_NOT_ENGINEERS                                     :only engineers can do this
+STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :this must be near one of your towns
+STR_ERROR_RTS_ENEMY_TOO_CLOSE                                   :the enemy is too close
+STR_ERROR_RTS_CAN_T_WORK                                        :Can't work here...
+STR_ERROR_RTS_NOTHING_TO_REPAIR                                 :there is nothing to repair
+STR_ERROR_RTS_NOT_FINISHED                                      :it is still under construction
+STR_ERROR_RTS_CAN_T_HIRE                                        :Can't hire...
+STR_ERROR_RTS_QUEUE_FULL                                        :too many units are waiting already
+STR_ERROR_RTS_CAN_T_CANCEL                                      :Can't cancel...
+STR_ERROR_RTS_CAN_T_SET_RALLY                                   :Can't set the rally point...
+STR_ERROR_RTS_CAN_T_CLAIM                                       :Can't choose this town...
+STR_ERROR_RTS_HAS_TOWN                                          :you have a town already
+STR_ERROR_RTS_TOWN_TAKEN                                        :somebody holds or attacks it
+STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Choose your first town: click on the flag in its centre
+STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLACK}{TOWN} is under attack!{}{COMPANY} is capturing the town
+STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!
+STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} captures {TOWN}!{}The town belonged to {COMPANY}
+STR_NEWS_RTS_BUILDING_DESTROYED                                 :{BIG_FONT}{BLACK}Building destroyed!{}{STRING}

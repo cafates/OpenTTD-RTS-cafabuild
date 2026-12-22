@@ -743,6 +743,24 @@ enum class WindowClass : uint16_t {
 	 */
 	Help,
 
+	/**
+	 * OpenTTD RTS: a town in the war; %Window numbers:
+	 *   - #TownID = #RtsPlaceWidgets
+	 */
+	RtsTown,
+
+	/**
+	 * OpenTTD RTS: a military building; %Window numbers:
+	 *   - #RtsBuildingID = #RtsPlaceWidgets
+	 */
+	RtsBuilding,
+
+	/**
+	 * OpenTTD RTS: what engineers can build; %Window numbers:
+	 *   - 0 = #RtsBuildMenuWidgets
+	 */
+	RtsBuildMenu,
+
 	Invalid = 0xFFFF, ///< Invalid window.
 };
 

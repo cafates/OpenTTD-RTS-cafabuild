@@ -32,6 +32,8 @@
 #include "smallmap_gui.h"
 #include "core/enum_type.hpp"
 
+#include "rts/rts_town.h"
+
 #include "widgets/smallmap_widget.h"
 
 #include "table/strings.h"
@@ -602,7 +604,11 @@ uint32_t GetSmallMapOwnerPixels(TileIndex tile, TileType t, IncludeHeightmap inc
 	switch (t) {
 		case TileType::Void:     return MKCOLOUR_XXXX(PC_BLACK);
 		case TileType::Industry: return MKCOLOUR_XXXX(PC_DARK_GREY);
-		case TileType::House:    return MKCOLOUR_XXXX(PC_DARK_RED);
+		case TileType::House:
+			/* OpenTTD RTS: houses have the colour of the company that holds the town. */
+			o = RtsGetTownOwner(GetTownIndex(tile));
+			if (o >= MAX_COMPANIES || !_legend_land_owners[_company_to_list_pos[o]].show_on_map) return MKCOLOUR_XXXX(PC_DARK_RED);
+			break;
 		case TileType::Road:
 			o = GetRoadOwner(tile, HasRoadTypeRoad(tile) ? RoadTramType::Road : RoadTramType::Tram);
 			break;
@@ -618,7 +624,9 @@ uint32_t GetSmallMapOwnerPixels(TileIndex tile, TileType t, IncludeHeightmap inc
 		return ((include_heightmap == IncludeHeightmap::IfEnabled && _smallmap_show_heightmap) || include_heightmap == IncludeHeightmap::Always)
 			? cs->height_colours[TileHeight(tile)] : cs->default_colour;
 	} else if (o == OWNER_TOWN) {
-		return MKCOLOUR_XXXX(PC_DARK_RED);
+		/* OpenTTD RTS: the streets too. */
+		if (t == TileType::Road) o = RtsGetTownOwner(GetTownIndex(tile));
+		if (o >= MAX_COMPANIES || !_legend_land_owners[_company_to_list_pos[o]].show_on_map) return MKCOLOUR_XXXX(PC_DARK_RED);
 	}
 
 	return MKCOLOUR_XXXX(_legend_land_owners[_company_to_list_pos[o]].colour);

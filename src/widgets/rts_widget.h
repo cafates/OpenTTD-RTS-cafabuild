@@ -1,0 +1,34 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/** @file rts_widget.h Types related to the windows of OpenTTD RTS. */
+
+#ifndef WIDGETS_RTS_WIDGET_H
+#define WIDGETS_RTS_WIDGET_H
+
+/** Widgets of the #RtsPlaceWindow class: a town or a military building. */
+enum RtsPlaceWidgets : WidgetID {
+	WID_RP_CAPTION, ///< Caption of the window.
+	WID_RP_LOCATION, ///< Centre the main view on the place.
+	WID_RP_INFO, ///< Owner, condition, capture...
+	WID_RP_HIRE_SEL, ///< First of the containers of the hire buttons, one per button.
+	WID_RP_HIRE = WID_RP_HIRE_SEL + 4, ///< First of the hire buttons.
+	WID_RP_QUEUE_SEL = WID_RP_HIRE + 4, ///< Container of the queue and the rally point button.
+	WID_RP_QUEUE, ///< Units in training.
+	WID_RP_RALLY, ///< Choose the rally point.
+	WID_RP_CLAIM_SEL, ///< Container of the button to choose the first town.
+	WID_RP_CLAIM, ///< Choose the first town.
+	WID_RP_LEAVE_SEL, ///< Container of the button to leave the pillbox.
+	WID_RP_LEAVE, ///< The squad gets out of the pillbox.
+};
+
+/** Widgets of the #RtsBuildMenuWindow class. */
+enum RtsBuildMenuWidgets : WidgetID {
+	WID_RB_BUILDING, ///< First of the building buttons.
+};
+
+#endif /* WIDGETS_RTS_WIDGET_H */
