@@ -66,7 +66,7 @@ static constexpr int RTS_ATTACK_STOP_RANGE_QUARTERS = 3;
 /** How often (in ticks) a squad looks for a closer enemy, and an attacking squad checks its path. */
 static constexpr uint RTS_SQUAD_THINK_INTERVAL = 16;
 /** Soldiers walk this much faster than their squad, so they can catch up. */
-static constexpr int RTS_SOLDIER_CATCH_UP_SPEED = 3;
+static constexpr int RTS_SOLDIER_CATCH_UP_SPEED = 2;
 /** Maximum number of paths planned in one tick, to keep the game loop fast. */
 static constexpr uint RTS_PATHS_PER_TICK = 4;
 /** The squad faces the first waypoint at least this far away (in RTS units, along X or Y), so short zigzags do not turn the formation. */
@@ -838,8 +838,7 @@ void Squad::Tick()
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
-		/* Long marches are slow, but nobody dawdles in a fight. */
-		squad_speed = Squad::IsValidID(this->enemy) ? RtsWalkSpeed(this->GetTile()) : RtsMarchSpeed(this->GetTile(), this->dest);
+		squad_speed = RtsInfantrySpeed(this->GetTile());
 		this->Advance(squad_speed);
 	}
 
@@ -875,7 +874,7 @@ void Squad::Tick()
 		}
 		RtsGetDodgePoint(s, this->owner, spot);
 
-		int speed = std::max(squad_speed, RtsWalkSpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
+		int speed = std::max(squad_speed, RtsInfantrySpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
 		s->Step(spot.x, spot.y, speed);
 		const bool in_place = s->x == spot.x && s->y == spot.y;
 		/* In its place (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */

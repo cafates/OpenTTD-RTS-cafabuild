@@ -37,9 +37,9 @@
 #include "../safeguards.h"
 
 /** Shorter walks (in ticks) are not worth a look at the timetable: about 25 tiles over grass. */
-static constexpr uint RTS_RIDE_MIN_WALK = 1000;
-/** A ride must take at most this much of the time of the walk, in percent: "clearly faster". */
-static constexpr uint RTS_RIDE_MAX_PERCENT = 75;
+static constexpr uint RTS_RIDE_MIN_WALK = 1600;
+/** A ride must take at most this much of the time of the walk, in percent. A bus of 1943 needs about 70 % when it does not have to be waited for. */
+static constexpr uint RTS_RIDE_MAX_PERCENT = 85;
 /** How far ahead (in ticks) vehicles are predicted when the destination cannot be reached on foot: about 9 minutes. */
 static constexpr uint RTS_RIDE_HORIZON = 20000;
 /** Number of times the best ride is checked with real paths, two per time, before the squad just walks. */
@@ -69,7 +69,7 @@ static constexpr uint RTS_RIDE_THINK_INTERVAL = 64;
 /** Assumed time at a station that was not measured yet, in ticks. */
 static constexpr uint RTS_RIDE_DEFAULT_STOP = 200;
 /** Average ticks an infantry squad needs for a tile when the path is not known: grass, some roads, some detours. */
-static constexpr uint RTS_RIDE_WALK_TICKS = 44;
+static constexpr uint RTS_RIDE_WALK_TICKS = 65;
 /** Distance of the soldiers from the middle of the platform or road while they wait, in RTS units. */
 static constexpr int RTS_RIDE_WAIT_SIDE = 100;
 /** Distance between two soldiers waiting next to each other, in RTS units. */
@@ -477,7 +477,7 @@ static uint RtsPathTicks(TileIndex from, const std::vector<TileIndex> &path)
 	TileIndex last = from;
 	for (TileIndex tile : path) {
 		const bool diagonal = TileX(tile) != TileX(last) && TileY(tile) != TileY(last);
-		ticks += (diagonal ? RTS_TILE_UNITS * 181 / 128 : RTS_TILE_UNITS) / RtsMarchSpeed(tile, path.back());
+		ticks += (diagonal ? RTS_TILE_UNITS * 181 / 128 : RTS_TILE_UNITS) / RtsInfantrySpeed(tile);
 		last = tile;
 	}
 	return ticks;
@@ -494,9 +494,7 @@ static uint RtsEstimateWalk(TileIndex from, TileIndex to)
 	const uint dx = Delta(TileX(from), TileX(to));
 	const uint dy = Delta(TileY(from), TileY(to));
 	const uint longer = std::max(dx, dy);
-	const uint ticks = (longer * 10 + std::min(dx, dy) * 4) * RTS_RIDE_WALK_TICKS / 10;
-	if (longer <= RTS_MARCH_DISTANCE) return ticks;
-	return ticks + ticks * (longer - RTS_MARCH_DISTANCE) / longer * (RTS_MARCH_SLOWDOWN - 1);
+	return (longer * 10 + std::min(dx, dy) * 4) * RTS_RIDE_WALK_TICKS / 10;
 }
 
 /**

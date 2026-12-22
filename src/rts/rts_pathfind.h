@@ -16,17 +16,12 @@
 /** Walking cost of a normal grass tile. Costs are relative to this. */
 static constexpr uint RTS_COST_NORMAL = 4;
 
-/** Infantry going further than this (in tiles) marches slower until it comes closer, see RtsMarchSpeed(). */
-static constexpr uint RTS_MARCH_DISTANCE = 20;
-/** How many times slower. */
-static constexpr uint RTS_MARCH_SLOWDOWN = 2;
-
 bool RtsIsBridgeDeck(TileIndex tile);
 bool RtsIsStepAllowed(TileIndex from, TileIndex to);
 int RtsGroundPixelZ(int wx, int wy);
 uint RtsTileMoveCost(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
 int RtsWalkSpeed(TileIndex tile, RtsUnitType type = RtsUnitType::Infantry);
-int RtsMarchSpeed(TileIndex tile, TileIndex dest);
+int RtsInfantrySpeed(TileIndex tile);
 TileIndex RtsNearestWalkableTile(TileIndex tile, uint radius);
 std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType type = RtsUnitType::Infantry);
 void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path, RtsUnitType type = RtsUnitType::Infantry);
