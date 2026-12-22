@@ -285,6 +285,8 @@ static Vehicle *RtsVehicleAt(TileIndex tile, int32_t x, int32_t y)
 	Vehicle *best = nullptr;
 	for (Vehicle *v : VehiclesOnTile(tile)) {
 		if (!RtsCanShootVehicle(v)) continue;
+		/* The bounds are only a drawing cache: a dedicated server never fills them in, and clients may be behind. */
+		v->UpdateDeltaXY();
 		const int x0 = v->x_pos + v->bounds.origin.x;
 		const int y0 = v->y_pos + v->bounds.origin.y;
 		const int z0 = v->z_pos + v->bounds.origin.z;
