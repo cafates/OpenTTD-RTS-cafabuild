@@ -59,6 +59,7 @@
 #include "rts_effects.h"
 #include "rts_gui.h"
 #include "rts_pathfind.h"
+#include "rts_ride.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -615,10 +616,10 @@ static Soldier *RtsFindTarget(const Squad *sq, const Soldier *s, const RtsWeapon
 	const int64_t range2 = static_cast<int64_t>(wi.range) * wi.range;
 
 	auto collect = [&](const Squad *enemy) {
-		if (enemy->IsAboard() || !RtsCanHurt(wi, enemy->type)) return;
+		if (!RtsCanBeShotAt(enemy) || !RtsCanHurt(wi, enemy->type)) return;
 		for (SoldierID id : enemy->soldiers) {
 			Soldier *e = Soldier::Get(id);
-			if (e->IsAlive() && RtsDistanceSquared(s->x, s->y, e->x, e->y) <= range2) candidates.push_back(e);
+			if (RtsCanBeShotAt(e) && RtsDistanceSquared(s->x, s->y, e->x, e->y) <= range2) candidates.push_back(e);
 		}
 	};
 	auto pick = [&]() -> Soldier * {
@@ -660,7 +661,7 @@ static Soldier *RtsFindTarget(const Squad *sq, const Soldier *s, const RtsWeapon
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s)
 {
 	const Soldier *t = Soldier::GetIfValid(s->target);
-	if (t == nullptr || !t->IsOnMap()) return false;
+	if (t == nullptr || !RtsCanBeShotAt(t)) return false;
 	const Squad *tsq = Squad::GetIfValid(t->squad);
 	return tsq != nullptr && RtsAreEnemies(sq->owner, tsq->owner);
 }
@@ -717,7 +718,7 @@ static void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shoo
 static bool RtsFriendNearPoint(Owner owner, int32_t x, int32_t y, int radius)
 {
 	for (const Squad *sq : Squad::Iterate()) {
-		if (sq->owner != owner || sq->IsVehicle() || sq->IsAboard()) continue;
+		if (sq->owner != owner || sq->IsVehicle() || sq->IsInside()) continue;
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *f = Soldier::Get(id);
 			if (f->IsAlive() && RtsDistanceSquared(f->x, f->y, x, y) < static_cast<int64_t>(radius) * radius) return true;
@@ -959,7 +960,7 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 		return;
 	}
 
-	RtsShoot(sq, s, t->x, t->y, wi, t->IsVehicle());
+	RtsShoot(sq, s, t->x, t->y, wi, t->IsVehicle() || t->seated);
 	RtsAfterShot(s->burst_left, s->cooldown, wi);
 }
 
@@ -1000,7 +1001,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 	int32_t ay = 0;
 	bool aiming = false;
 	bool at_people = false;
-	const bool at_solid = t != nullptr ? t->IsVehicle() : sq->fire_civ == CivilianID::Invalid();
+	const bool at_solid = t != nullptr ? t->IsVehicle() || t->seated : sq->fire_civ == CivilianID::Invalid();
 	if (t != nullptr) {
 		ax = t->x;
 		ay = t->y;

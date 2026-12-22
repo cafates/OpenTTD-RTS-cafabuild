@@ -22,7 +22,7 @@
 #include "rts_type.h"
 
 CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers, RtsWeapon weapon, bool hostile);
-CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest);
+CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest, bool walk_only);
 CommandCost CmdRtsRemoveSquad(DoCommandFlags flags, SquadID squad_id);
 CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID target_id);
 CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id);

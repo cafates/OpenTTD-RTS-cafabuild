@@ -108,7 +108,7 @@ CommandCost CmdRtsBuild(DoCommandFlags flags, TileIndex tile, RtsBuildingType ty
 		if (town == TownID::Invalid()) return CommandCost(STR_ERROR_RTS_NOT_NEAR_OWN_TOWN);
 	}
 	for (const Squad *o : Squad::Iterate()) {
-		if (!o->IsAboard() && RtsAreEnemies(_current_company, o->owner) && DistanceMax(o->GetTile(), tile) < RTS_BUILD_ENEMY_DISTANCE) return CommandCost(STR_ERROR_RTS_ENEMY_TOO_CLOSE);
+		if (!o->IsInside() && RtsAreEnemies(_current_company, o->owner) && DistanceMax(o->GetTile(), tile) < RTS_BUILD_ENEMY_DISTANCE) return CommandCost(STR_ERROR_RTS_ENEMY_TOO_CLOSE);
 	}
 
 	/* The land: like for other objects, houses and roads are never removed. */

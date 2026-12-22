@@ -37,6 +37,7 @@
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_pathfind.h"
+#include "rts_ride.h"
 #include "rts_gui.h"
 #include "rts_town.h"
 #include "rts_vehicle.h"
@@ -278,6 +279,7 @@ Point RtsToScreen(int32_t x, int32_t y, int32_t height)
 Soldier::~Soldier()
 {
 	if (CleaningPool()) return;
+	RtsFreeSeat(this);
 	this->MarkDirty();
 }
 
@@ -479,6 +481,13 @@ void Squad::PlanPath()
 
 	this->ClearPosts();
 	this->path = RtsFindPath(from, goal, this->type);
+	if (this->seek_ride) {
+		this->seek_ride = false;
+		RtsOnSquadOrderChanged(this);
+		const uint searches = RtsPlanRide(this, goal, this->path);
+		_rts_path_budget -= std::min(_rts_path_budget, searches);
+		RtsOnSquadOrderChanged(this);
+	}
 	if (this->path.empty()) this->path.push_back(from); // Already there: just line up on the tile centre.
 	RtsSmoothPath(this->x, this->y, this->path, this->type);
 	this->path_pos = 0;
@@ -566,6 +575,7 @@ void Squad::Advance(int remaining)
 /** Forget all orders except the walk itself. Call RtsOnSquadOrderChanged() before and after. */
 void Squad::ClearOrders()
 {
+	RtsCancelRide(this);
 	this->target = SquadID::Invalid();
 	this->fire_civ = CivilianID::Invalid();
 	this->fire_tile = INVALID_TILE;
@@ -662,7 +672,9 @@ Point Squad::GetDigSpot(uint slot) const
  */
 Point Squad::GetSoldierSpot(const Soldier *s) const
 {
+	if (this->ride_state == RtsRideState::Boarding) return RtsGetRideSpot(this, s);
 	if (this->state == SquadState::Idle) {
+		if (this->ride_state == RtsRideState::Waiting && !Squad::IsValidID(this->enemy)) return RtsGetRideSpot(this, s);
 		/* Next to the carrier: everybody to the door. */
 		const Squad *c = Squad::GetIfValid(this->board);
 		if (c != nullptr && this->board_wait > 0) return { c->x, c->y };
@@ -703,6 +715,8 @@ void Squad::UpdateEnemy()
 		if (t != nullptr) this->target = t->index;
 	}
 	if (t != nullptr && !RtsAreEnemies(this->owner, t->owner)) t = nullptr;
+	/* Nobody runs after a train: the squad only goes where it was when the order was given. */
+	if (t != nullptr && t->IsRiding() && RtsDistanceSquared(this->x, this->y, t->x, t->y) > static_cast<int64_t>(wi.range + RTS_TILE_UNITS) * (wi.range + RTS_TILE_UNITS)) t = nullptr;
 	if (t == nullptr && this->target != SquadID::Invalid()) {
 		RtsOnSquadOrderChanged(this);
 		this->target = SquadID::Invalid();
@@ -716,7 +730,7 @@ void Squad::UpdateEnemy()
 		this->enemy = t->index;
 	} else {
 		const Squad *e = Squad::GetIfValid(this->enemy);
-		bool valid = e != nullptr && !e->IsAboard() && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
+		bool valid = e != nullptr && RtsCanBeShotAt(e) && RtsAreEnemies(this->owner, e->owner) && RtsDistanceSquared(this->x, this->y, e->x, e->y) <= keep * keep;
 		/* There can be a lot of militia: it only looks around now and then. */
 		const bool search = !valid && this->owner != RTS_MILITIA_OWNER;
 		if (search || (TimerGameTick::counter + this->index.base()) % RTS_SQUAD_THINK_INTERVAL == 0) {
@@ -724,9 +738,9 @@ void Squad::UpdateEnemy()
 			const Squad *best = nullptr;
 			int64_t best_score = valid ? RtsDistanceSquared(this->x, this->y, e->x, e->y) * RtsTargetReluctance(this, e->type) : INT64_MAX;
 			for (const Squad *o : Squad::Iterate()) {
-				if (o->IsAboard() || !RtsAreEnemies(this->owner, o->owner)) continue;
+				if (!RtsAreEnemies(this->owner, o->owner)) continue;
 				const int64_t d = RtsDistanceSquared(this->x, this->y, o->x, o->y);
-				if (d > acquire * acquire) continue;
+				if (d > acquire * acquire || !RtsCanBeShotAt(o)) continue;
 				const int64_t score = d * RtsTargetReluctance(this, o->type);
 				if (score < best_score) {
 					best = o;
@@ -800,6 +814,8 @@ void Squad::Tick()
 		return;
 	}
 
+	if (this->ride_state != RtsRideState::None && RtsRideTick(this)) return;
+
 	if (this->state == SquadState::NeedPath && _rts_path_budget > 0) {
 		_rts_path_budget--;
 		this->PlanPath();
@@ -822,7 +838,8 @@ void Squad::Tick()
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
-		squad_speed = RtsWalkSpeed(this->GetTile());
+		/* Long marches are slow, but nobody dawdles in a fight. */
+		squad_speed = Squad::IsValidID(this->enemy) ? RtsWalkSpeed(this->GetTile()) : RtsMarchSpeed(this->GetTile(), this->dest);
 		this->Advance(squad_speed);
 	}
 
@@ -835,7 +852,9 @@ void Squad::Tick()
 			/* Standing: find good places for the soldiers, and check them now and then. */
 			const uint interval = Squad::IsValidID(this->enemy) ? RTS_POSTS_FIGHT_INTERVAL : RTS_POSTS_IDLE_INTERVAL;
 			const bool check = (TimerGameTick::counter + this->index.base()) % interval == 0 && (this->owner != RTS_MILITIA_OWNER || Squad::IsValidID(this->enemy));
-			if ((this->need_posts || check) && _rts_post_budget > 0) {
+			/* On a platform the soldiers stand where RtsGetRideSpot() tells them. */
+			const bool waiting = this->ride_state >= RtsRideState::Waiting && !Squad::IsValidID(this->enemy);
+			if ((this->need_posts || check) && !waiting && _rts_post_budget > 0) {
 				_rts_post_budget--;
 				this->ChoosePosts();
 			}
@@ -847,7 +866,7 @@ void Squad::Tick()
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
 		/* Killed earlier in this tick: removed at the end of the tick. */
-		if (!s->IsAlive()) continue;
+		if (!s->IsAlive() || s->seated) continue;
 
 		Point spot = this->GetSoldierSpot(s);
 		if (site != nullptr) {
@@ -861,6 +880,8 @@ void Squad::Tick()
 		const bool in_place = s->x == spot.x && s->y == spot.y;
 		/* In its place (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */
 		if (in_place || (!s->moving && this->state == SquadState::Idle)) s->direction = this->facing;
+
+		if (RtsRideSoldierTick(this, s)) continue;
 
 		RtsSoldierCombatTick(this, s);
 
@@ -993,6 +1014,7 @@ void RtsGameTick()
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
 		RtsCombatDailyLoop();
 		RtsTrenchDailyLoop();
+		RtsRideDailyLoop();
 	}
 	RtsEffectsTick();
 }
@@ -1048,6 +1070,19 @@ uint32_t RtsSyncChecksum()
 		mix(sq->bunker.base());
 		mix(sq->enter.base());
 		mix(sq->work.base());
+		mix(to_underlying(sq->ride_state));
+		if (sq->ride_state != RtsRideState::None) {
+			mix(sq->ride_goal.base());
+			mix(sq->ride_from.base());
+			mix(sq->ride_to.base());
+			mix(to_underlying(sq->ride_type));
+			mix(sq->ride_vehicle.base());
+			mix(sq->ride_wait);
+			mix(sq->ride_limit);
+			mix(sq->ride_leave);
+		}
+		mix(sq->seek_ride);
+		mix(sq->rides);
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -1068,7 +1103,10 @@ uint32_t RtsSyncChecksum()
 		mix(s->turret_wait);
 		mix(s->second_burst);
 		mix(s->second_cooldown);
+		mix(s->seat.base());
+		mix(s->seated);
 	}
+	hash = RtsRideChecksum(hash);
 	return RtsTownChecksum(RtsBuildingChecksum(RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))))));
 }
 
@@ -1133,6 +1171,7 @@ void RtsAfterLoad()
 		if (!Squad::IsValidID(sq->carrier)) sq->carrier = SquadID::Invalid();
 		for (SoldierID id : sq->soldiers) Soldier::Get(id)->aboard = sq->IsAboard();
 	}
+	RtsRideAfterLoad();
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!IsValidDirection(s->turret)) s->turret = s->direction;
 		if (!Soldier::IsValidID(s->target)) s->target = SoldierID::Invalid();

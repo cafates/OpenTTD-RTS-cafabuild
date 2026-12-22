@@ -83,13 +83,14 @@ CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldi
 }
 
 /**
- * Order a squad to walk to a tile.
+ * Order a squad to go to a tile. Infantry takes a train or road vehicle of the company when that is clearly faster.
  * @param flags Type of operation.
  * @param squad_id The squad.
  * @param dest Destination tile.
+ * @param walk_only Do not ride, whatever is faster.
  * @return The cost of this operation or an error.
  */
-CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest)
+CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest, bool walk_only)
 {
 	Squad *sq = Squad::GetIfValid(squad_id);
 	if (sq == nullptr) return CMD_ERROR;
@@ -108,6 +109,7 @@ CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex de
 		sq->path.clear();
 		sq->path_pos = 0;
 		sq->state = SquadState::NeedPath;
+		sq->seek_ride = !walk_only && !sq->IsVehicle();
 		RtsOnSquadOrderChanged(sq); // New destination flag.
 	}
 
@@ -198,7 +200,7 @@ CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id)
 
 	if (sq->IsVehicle()) return CommandCost(STR_ERROR_RTS_VEHICLES_CAN_T_DIG);
 
-	if (sq->IsInBunker()) return CommandCost(STR_ERROR_RTS_CAN_T_DIG_HERE);
+	if (sq->IsInBunker() || sq->IsRiding()) return CommandCost(STR_ERROR_RTS_CAN_T_DIG_HERE);
 	const TileIndex centre = sq->GetTile();
 	if (!RtsCanDigTrench(centre)) {
 		return CommandCost(RtsIsTrench(centre) ? STR_ERROR_RTS_ALREADY_TRENCH : STR_ERROR_RTS_CAN_T_DIG_HERE);
@@ -334,9 +336,10 @@ CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_
 }
 
 /**
- * Order an armoured personnel carrier to let its squad out, or a squad to get out of its pillbox.
+ * Order an armoured personnel carrier to let its squad out, or a squad to get out of its pillbox,
+ * or out of its train or road vehicle at the next stop.
  * @param flags Type of operation.
- * @param carrier_id The carrier, or the squad in a pillbox.
+ * @param carrier_id The carrier, or the squad in a pillbox, train or road vehicle.
  * @return The cost of this operation or an error.
  */
 CommandCost CmdRtsUnload(DoCommandFlags flags, SquadID carrier_id)
@@ -346,6 +349,14 @@ CommandCost CmdRtsUnload(DoCommandFlags flags, SquadID carrier_id)
 
 	CommandCost ret = RtsCheckSquadOwnership(carrier);
 	if (ret.Failed()) return ret;
+	if (carrier->IsRiding()) {
+		if (flags.Test(DoCommandFlag::Execute)) {
+			RtsOnSquadOrderChanged(carrier);
+			carrier->ClearOrders();
+			RtsOnSquadOrderChanged(carrier);
+		}
+		return CommandCost();
+	}
 	if (carrier->IsInBunker()) {
 		if (flags.Test(DoCommandFlag::Execute)) {
 			RtsOnSquadOrderChanged(carrier);

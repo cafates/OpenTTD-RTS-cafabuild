@@ -63,6 +63,8 @@
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
 
+#include "rts/rts_ride.h"
+
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -324,7 +326,8 @@ uint Vehicle::Crash(bool)
 	delete this->cargo_payment;
 	assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
 
-	return RandomRange(pass + 1); // Randomise deceased passengers.
+	const uint soldiers = RtsOnVehicleCrash(this); // OpenTTD RTS. Not in one expression: both use the random numbers of the game.
+	return RandomRange(pass + 1) + soldiers; // Randomise deceased passengers.
 }
 
 
@@ -828,6 +831,8 @@ void Vehicle::HandlePathfindingResult(bool path_found)
 void Vehicle::PreDestructor()
 {
 	if (CleaningPool()) return;
+
+	RtsOnVehicleRemoved(this); // OpenTTD RTS: the soldiers inside get out.
 
 	if (Station::IsValidID(this->last_station_visited)) {
 		Station *st = Station::Get(this->last_station_visited);
@@ -1521,7 +1526,7 @@ uint8_t CalcPercentVehicleFilled(const Vehicle *front, StringID *colour)
 
 	/* Count up max and used */
 	for (const Vehicle *v = front; v != nullptr; v = v->Next()) {
-		count += v->cargo.StoredCount();
+		count += v->cargo.StoredCount() + v->rts_troops; // OpenTTD RTS: soldiers take seats too.
 		max += v->cargo_cap;
 		if (v->cargo_cap != 0 && colour != nullptr) {
 			unloading += v->vehicle_flags.Test(VehicleFlag::CargoUnloading) ? 1 : 0;
@@ -2335,6 +2340,7 @@ void Vehicle::BeginLoading()
 			this->current_order.GetUnloadType() != OrderUnloadType::NoUnload)) {
 		IncreaseStats(Station::Get(this->last_loading_station), this, this->last_station_visited, travel_time);
 	}
+	RtsOnVehicleArrives(this, static_cast<uint32_t>(travel_time)); // OpenTTD RTS
 
 	PrepareUnload(this);
 
@@ -2377,6 +2383,7 @@ void Vehicle::LeaveStation()
 	delete this->cargo_payment;
 	assert(this->cargo_payment == nullptr); // cleared by ~CargoPayment
 
+	RtsOnVehicleLeaves(this); // OpenTTD RTS
 	/* Only update the timetable if the vehicle was supposed to stop here. */
 	if (this->current_order.GetNonStopType().Any()) UpdateVehicleTimetable(this, false);
 
@@ -2459,6 +2466,7 @@ void Vehicle::HandleLoading(bool mode)
 
 			/* Not the first call for this tick, or still loading */
 			if (mode || !this->vehicle_flags.Test(VehicleFlag::LoadingFinished) || this->current_order_time < wait_time) return;
+			if (RtsIsBoarding(this)) return; // OpenTTD RTS: soldiers are running to it.
 
 			this->PlayLeaveStationSound();
 

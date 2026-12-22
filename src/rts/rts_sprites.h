@@ -106,8 +106,10 @@ static constexpr SpriteID SPR_RTS_BUILDING = SPR_RTS_TOWN_FLAG + 1;
  * Add the weapon for infantry, or RtsWeapon::InfantryEnd + type - 1 for a vehicle.
  */
 static constexpr SpriteID SPR_RTS_ICON = SPR_RTS_BUILDING + to_underlying(RtsBuildingType::End) * RTS_BUILDING_STAGES;
+/** What a squad rides on, drawn right of its icon at the same anchor: train, road vehicle. */
+static constexpr SpriteID SPR_RTS_RIDE_ICON = SPR_RTS_ICON + to_underlying(RtsWeapon::InfantryEnd) + RTS_VEHICLE_TYPES;
 /** One after the last sprite of rts.grf. */
-static constexpr SpriteID SPR_RTS_END = SPR_RTS_ICON + to_underlying(RtsWeapon::InfantryEnd) + RTS_VEHICLE_TYPES;
+static constexpr SpriteID SPR_RTS_END = SPR_RTS_RIDE_ICON + 2;
 
 /**
  * Number of a vehicle sprite within its group.

@@ -292,6 +292,7 @@ public:
 	uint8_t cargo_subtype = 0; ///< Used for livery refits (NewGRF variations)
 	uint16_t cargo_cap = 0; ///< total capacity
 	uint16_t refit_cap = 0; ///< Capacity left over from before last refit.
+	uint16_t rts_troops = 0; ///< OpenTTD RTS: number of seats taken by soldiers. Not saved, see RtsRideAfterLoad().
 	uint16_t cargo_age_counter = 0; ///< Ticks till cargo is aged next.
 	int8_t trip_occupancy = 0; ///< NOSAVE: Occupancy of vehicle of the current trip (updated after leaving a station).
 

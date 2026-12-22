@@ -29,6 +29,7 @@
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_effects.h"
+#include "rts_ride.h"
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
@@ -46,8 +47,9 @@
  *  - 6: vehicles, carriers and wrecks (RTSW chunk); 16 bit hit points.
  *  - 7: military buildings (RTSB chunk), towns (RTSN chunk) and engineers, which changed the numbers of the weapons of vehicles.
  *  - 8: stocks of cargo in military buildings, and the cargo used by the units in training (new fields).
+ *  - 9: squads riding on trains and road vehicles (new fields), measured times between stations (RTSL chunk).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 8;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 9;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -88,6 +90,17 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U16>("bunker", SLE_OBJECT_ADDRESS(Squad, bunker)),
 	SaveLoad::Variable<VarFileType::U16>("enter", SLE_OBJECT_ADDRESS(Squad, enter)),
 	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(Squad, work)),
+	SaveLoad::Variable<VarFileType::U8>("ride_state", SLE_OBJECT_ADDRESS(Squad, ride_state)),
+	SaveLoad::Variable<VarFileType::Bool>("seek_ride", SLE_OBJECT_ADDRESS(Squad, seek_ride)),
+	SaveLoad::Variable<VarFileType::Bool>("ride_leave", SLE_OBJECT_ADDRESS(Squad, ride_leave)),
+	SaveLoad::Variable<VarFileType::U8>("rides", SLE_OBJECT_ADDRESS(Squad, rides)),
+	SaveLoad::Variable<VarFileType::U32>("ride_goal", SLE_OBJECT_ADDRESS(Squad, ride_goal)),
+	SaveLoad::Variable<VarFileType::U16>("ride_from", SLE_OBJECT_ADDRESS(Squad, ride_from)),
+	SaveLoad::Variable<VarFileType::U16>("ride_to", SLE_OBJECT_ADDRESS(Squad, ride_to)),
+	SaveLoad::Variable<VarFileType::U8>("ride_type", SLE_OBJECT_ADDRESS(Squad, ride_type)),
+	SaveLoad::Variable<VarFileType::U32>("ride_vehicle", SLE_OBJECT_ADDRESS(Squad, ride_vehicle)),
+	SaveLoad::Variable<VarFileType::U16>("ride_wait", SLE_OBJECT_ADDRESS(Squad, ride_wait)),
+	SaveLoad::Variable<VarFileType::U16>("ride_limit", SLE_OBJECT_ADDRESS(Squad, ride_limit)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -109,6 +122,8 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("turret_wait", SLE_OBJECT_ADDRESS(Soldier, turret_wait)),
 	SaveLoad::Variable<VarFileType::U8>("second_burst", SLE_OBJECT_ADDRESS(Soldier, second_burst)),
 	SaveLoad::Variable<VarFileType::U16>("second_cooldown", SLE_OBJECT_ADDRESS(Soldier, second_cooldown)),
+	SaveLoad::Variable<VarFileType::U32>("seat", SLE_OBJECT_ADDRESS(Soldier, seat)),
+	SaveLoad::Variable<VarFileType::Bool>("seated", SLE_OBJECT_ADDRESS(Soldier, seated)),
 };
 
 /** Hit points of the soldier being loaded, from RTS data before version 6, which had 8 bit hit points. */
@@ -224,6 +239,21 @@ static const SaveLoad _town_desc[] = {
 	SaveLoad::Vector<VarFileType::U8>("queue", SLE_GLOBAL_ADDRESS(_order_hires)),
 	SaveLoad::Variable<VarFileType::U16>("progress", SLE_OBJECT_ADDRESS(RtsTown, progress)),
 	SaveLoad::Variable<VarFileType::U32>("rally", SLE_OBJECT_ADDRESS(RtsTown, rally)),
+};
+
+/** A measured leg as it is written to the savegame. */
+struct RtsSavedLeg {
+	RtsRideLegKey key; ///< The stations.
+	RtsRideLeg leg; ///< The times.
+};
+
+/** Description of a measured leg between two stations within the savegame. */
+static const SaveLoad _leg_desc[] = {
+	SaveLoad::Variable<VarFileType::U16>("from", SLE_OBJECT_ADDRESS(RtsSavedLeg, key.from)),
+	SaveLoad::Variable<VarFileType::U16>("to", SLE_OBJECT_ADDRESS(RtsSavedLeg, key.to)),
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsSavedLeg, key.type)),
+	SaveLoad::Variable<VarFileType::U32>("travel", SLE_OBJECT_ADDRESS(RtsSavedLeg, leg.travel)),
+	SaveLoad::Variable<VarFileType::U32>("stop", SLE_OBJECT_ADDRESS(RtsSavedLeg, leg.stop)),
 };
 
 /** RTS savegame version. */
@@ -457,6 +487,32 @@ struct RTSNChunkHandler : ChunkHandler {
 	}
 };
 
+/** Measured times between stations. */
+struct RTSLChunkHandler : ChunkHandler {
+	RTSLChunkHandler() : ChunkHandler("RTSL", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_leg_desc);
+		int index = 0;
+		for (const auto &[key, leg] : _rts_ride_legs) {
+			SlSetArrayIndex(index++);
+			RtsSavedLeg saved{ key, leg };
+			SlObject(&saved, _leg_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_leg_desc);
+		while (SlIterateArray() != -1) {
+			RtsSavedLeg saved;
+			SlObject(&saved, slt);
+			_rts_ride_legs[saved.key] = saved.leg;
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
@@ -466,6 +522,7 @@ static const RTSCChunkHandler RTSC;
 static const RTSWChunkHandler RTSW;
 static const RTSBChunkHandler RTSB;
 static const RTSNChunkHandler RTSN;
+static const RTSLChunkHandler RTSL;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
@@ -476,6 +533,7 @@ static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSW,
 	RTSB,
 	RTSN,
+	RTSL,
 };
 
 /**
@@ -491,6 +549,7 @@ struct RtsStateCleaner : PoolBase {
 		_rts_trenches.clear();
 		_rts_wrecks.clear();
 		_rts_towns.clear();
+		_rts_ride_legs.clear();
 		RtsClearBuildMenu();
 		RtsClearEffects();
 	}

@@ -31,6 +31,7 @@
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_pathfind.h"
+#include "rts_ride.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -129,7 +130,7 @@ void Squad::ChoosePosts()
 		const uint n = static_cast<uint>(enemy->soldiers.size());
 		for (uint i = 0; i < RTS_POST_TARGET_SAMPLES && i < n; i++) {
 			const Soldier *e = Soldier::Get(enemy->soldiers[i * n / std::min(n, RTS_POST_TARGET_SAMPLES)]);
-			if (e->IsOnMap() && (!e->IsVehicle() || RtsCanHurtUnit(this, e->type))) targets[num_targets++] = e;
+			if (RtsCanBeShotAt(e) && (!e->IsVehicle() || RtsCanHurtUnit(this, e->type))) targets[num_targets++] = e;
 		}
 	}
 

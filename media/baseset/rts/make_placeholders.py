@@ -48,6 +48,7 @@ Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     602 .. 613  buildings: 4 kinds (barracks, workshop, depot, pillbox)
                 x 3 stages (foundation, walls, finished), anchored at the northern corner
     614 .. 621  icons above the units: 5 weapons of infantry, 3 kinds of vehicles; drawn in the size of the interface
+    622 .. 623  what a squad rides on, right of its icon: train, road vehicle
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.
@@ -788,14 +789,14 @@ def main():
     sprites += draw_buildings()
     assert len(sprites) == 613, len(sprites)
     sprites += draw_icons(nearest)
-    assert len(sprites) == 621, len(sprites)
+    assert len(sprites) == 623, len(sprites)
 
     # Lay the sprites out in a sheet, one row per direction. The buildings need larger cells, below the others,
     # and the icons are below the buildings.
     cell_w, cell_h, pad = 50, 34, 1
     per_row = 7
     large = 4 * 3
-    icons = 5 + 3
+    icons = 5 + 3 + 2
     small = len(sprites) - large - icons
     rows = (small + per_row - 1) // per_row
     large_w, large_h, large_per_row = 130, 92, 3

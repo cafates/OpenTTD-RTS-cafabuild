@@ -120,6 +120,16 @@ enum class CivilianState : uint8_t {
 	End, ///< End marker.
 };
 
+/** How far a squad is with riding on a train or road vehicle, see rts_ride.h. */
+enum class RtsRideState : uint8_t {
+	None = 0, ///< It walks.
+	ToStop = 1, ///< On the way to the station.
+	Waiting = 2, ///< At the station, waiting for a vehicle.
+	Boarding = 3, ///< The seats are taken, the soldiers run to the vehicle.
+	Riding = 4, ///< Everybody is inside.
+	End, ///< End marker.
+};
+
 /** What a squad is doing right now. */
 enum class SquadState : uint8_t {
 	Idle = 0, ///< Standing still.
