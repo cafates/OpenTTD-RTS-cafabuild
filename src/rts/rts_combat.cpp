@@ -64,9 +64,9 @@
 /** The weapons, in the order of #RtsWeapon. See rts/README or the brief for the balance. */
 static const RtsWeaponInfo _rts_weapons[] = {
 	/* name     range                    burst gap reload random dmg_min dmg_max spread moving_spread */
-	{ "rifle", 7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     210,   500 },
-	{ "smg",   4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     300,   420 },
-	{ "mg",    9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     360,  1300 },
+	{ "rifle", 7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     105,   250 },
+	{ "smg",   4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210 },
+	{ "mg",    9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650 },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
