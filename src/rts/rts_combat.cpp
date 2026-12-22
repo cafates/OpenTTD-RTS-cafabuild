@@ -14,6 +14,8 @@
  *  - the bullet flies in a straight line and hits the first thing on its way: any soldier
  *    (also one of the own side), a house, a vehicle, another building; trees stop some bullets;
  *  - a bullet that hits nothing falls to the ground after 5/4 of the range of the weapon;
+ *  - explosive shells and rockets blow up where they land and hurt everybody near, less in cover;
+ *  - the armour of a vehicle takes a part of the damage or all of it, depending on the side that is hit;
  *  - a bullet that would hit a soldier in cover may hit the cover instead (see rts_cover.cpp).
  * So accuracy, cover and friendly fire all come from the same simple geometry.
  *
@@ -55,7 +57,9 @@
 #include "rts_cover.h"
 #include "rts_effects.h"
 #include "rts_gui.h"
+#include "rts_pathfind.h"
 #include "rts_unit.h"
+#include "rts_vehicle.h"
 
 #include "table/strings.h"
 
@@ -63,10 +67,13 @@
 
 /** The weapons, in the order of #RtsWeapon. See rts/README or the brief for the balance. */
 static const RtsWeaponInfo _rts_weapons[] = {
-	/* name     range                    burst gap reload random dmg_min dmg_max spread moving_spread */
-	{ "rifle", 7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     105,   250 },
-	{ "smg",   4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210 },
-	{ "mg",    9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650 },
+	/* name        range                    burst gap reload random dmg_min dmg_max spread moving_spread penetration splash_radius splash_damage */
+	{ "rifle",    7 * RTS_TILE_UNITS,       1,    0,  50,    40,     15,     25,     105,   250,         10,           0,            0 },
+	{ "smg",      4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210,          6,           0,            0 },
+	{ "mg",       9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650,         12,           0,            0 },
+	{ "at",       5 * RTS_TILE_UNITS,       1,    0, 190,   100,    150,    190,     130,   500,        130,         128,           70 },
+	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100 },
+	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0 },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
@@ -92,6 +99,15 @@ static constexpr uint16_t RTS_AIM_TICKS = 15;
 static constexpr uint16_t RTS_BLOCKED_WAIT_TICKS = 10;
 /** A squad ordered to shoot at a civilian or a house checks this often (in ticks) whether it can shoot or must walk closer. */
 static constexpr uint RTS_FIRE_ORDER_THINK_INTERVAL = 8;
+
+/** How far the explosion of a destroyed vehicle hurts people, in RTS units. */
+static constexpr int RTS_VEHICLE_BLAST_RADIUS = 288;
+/** Damage in the middle of that explosion. */
+static constexpr uint RTS_VEHICLE_BLAST_DAMAGE = 90;
+/** Least damage of a soldier who jumps out of a destroyed carrier. */
+static constexpr uint RTS_BAIL_OUT_DAMAGE_MIN = 20;
+/** Most damage of a soldier who jumps out of a destroyed carrier: he may die. */
+static constexpr uint RTS_BAIL_OUT_DAMAGE_MAX = 110;
 
 /** Damage a road vehicle takes before it is destroyed (from full reliability). */
 static constexpr uint RTS_ROAD_VEHICLE_HP = 160;
@@ -122,12 +138,13 @@ const RtsWeaponInfo &RtsGetWeaponInfo(RtsWeapon weapon)
  */
 std::optional<RtsWeapon> RtsParseWeapon(std::string_view name)
 {
-	for (uint i = 0; i < std::size(_rts_weapons); i++) {
+	for (uint i = 0; i < to_underlying(RtsWeapon::InfantryEnd); i++) {
 		std::string_view w = _rts_weapons[i].name;
 		if (name == w || (name.size() == 1 && name[0] == w[0])) return static_cast<RtsWeapon>(i);
 	}
 	if (name == "rifles") return RtsWeapon::Rifle;
 	if (name == "machinegun") return RtsWeapon::MachineGun;
+	if (name == "launcher" || name == "bazooka") return RtsWeapon::Launcher;
 	return std::nullopt;
 }
 
@@ -383,6 +400,43 @@ static bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y
 /* Shooting                                                                                         */
 /* ---------------------------------------------------------------------------------------------- */
 
+/**
+ * Can a weapon damage a kind of unit, at least from behind?
+ * @param wi The weapon.
+ * @param type The kind of unit.
+ * @return \c true if it can.
+ */
+static bool RtsCanHurt(const RtsWeaponInfo &wi, RtsUnitType type)
+{
+	return type == RtsUnitType::Infantry || wi.penetration > RtsGetVehicleInfo(type).armour_rear;
+}
+
+/**
+ * Can a squad or vehicle damage a kind of unit with one of its weapons?
+ * @param sq The squad.
+ * @param type The kind of unit.
+ * @return \c true if it can.
+ */
+bool RtsCanHurtUnit(const Squad *sq, RtsUnitType type)
+{
+	/* The second weapon of a vehicle is never stronger than the main one. */
+	return RtsCanHurt(RtsGetWeaponInfo(sq->weapon), type);
+}
+
+/**
+ * How little a squad likes to fight a kind of unit: a factor on the squared distance when it chooses an enemy.
+ * Weapons against vehicles look for vehicles first, and nobody shoots at armour he cannot pierce while there is something else.
+ * @param sq The squad.
+ * @param type The kind of the enemy.
+ * @return The factor, 1 for a good target.
+ */
+int RtsTargetReluctance(const Squad *sq, RtsUnitType type)
+{
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(sq->weapon);
+	if (!RtsCanHurt(wi, type)) return 64;
+	return wi.IsExplosive() == (type != RtsUnitType::Infantry) ? 1 : 4;
+}
+
 /** What a bullet hit. */
 struct RtsBulletHit {
 	enum class Kind : uint8_t {
@@ -408,9 +462,10 @@ struct RtsBulletHit {
  * @param vx X of the flight direction, scaled to a length of 1024.
  * @param vy Y of the flight direction, scaled to a length of 1024.
  * @param max_dist How far the bullet flies, in RTS units.
+ * @param explosive Is it a shell or a rocket? Trees do not stop those.
  * @return What the bullet hit.
  */
-static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t vy, int64_t max_dist)
+static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t vy, int64_t max_dist, bool explosive)
 {
 	RtsBulletHit hit;
 	hit.dist = max_dist;
@@ -419,12 +474,12 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 
 	/* The nearest soldier on the line, of any side. */
 	for (Soldier *o : Soldier::Iterate()) {
-		if (o == shooter || !o->IsAlive()) continue;
+		if (o == shooter || !o->IsOnMap()) continue;
 		const int64_t px = o->x - sx;
 		const int64_t py = o->y - sy;
 		const int64_t along = (px * vx + py * vy) / 1024;
 		if (along <= RTS_SUBPIXELS || along >= hit.dist) continue;
-		if (std::abs(px * vy - py * vx) / 1024 >= RTS_HIT_RADIUS) continue;
+		if (std::abs(px * vy - py * vx) / 1024 >= (o->IsVehicle() ? RtsGetVehicleInfo(o->type).radius : RTS_HIT_RADIUS)) continue;
 		hit.kind = RtsBulletHit::Kind::Soldier;
 		hit.dist = along;
 		hit.soldier = o;
@@ -478,7 +533,7 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 					break;
 				case RtsTileCover::Trees:
 					/* The trees of the shooter's own tile do not stop his bullets; those of the victim's tile are his cover. */
-					if (tile != start_tile && tile != victim_tile && !passes(tile) && RandomRange(1024) < GetTreeCount(tile) * RTS_TREE_STOP_CHANCE) {
+					if (!explosive && tile != start_tile && tile != victim_tile && !passes(tile) && RandomRange(1024) < GetTreeCount(tile) * RTS_TREE_STOP_CHANCE) {
 						return { RtsBulletHit::Kind::Trees, d, nullptr, nullptr, tile };
 					}
 					break;
@@ -516,12 +571,13 @@ static bool RtsFriendInLineOfFire(Owner owner, const Soldier *s, int32_t tx, int
 		if (RtsDistanceSquared(sq->x, sq->y, s->x, s->y) > reach * reach) continue;
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *f = Soldier::Get(id);
-			if (f == s || !f->IsAlive()) continue;
+			if (f == s || !f->IsOnMap()) continue;
 			const int64_t px = f->x - s->x;
 			const int64_t py = f->y - s->y;
 			const int64_t along = px * dx + py * dy;
 			if (along <= 0 || along >= len * len) continue;
-			if (std::abs(px * dy - py * dx) < RTS_FRIEND_CLEARANCE * len) return true;
+			const int clearance = f->IsVehicle() ? RtsGetVehicleInfo(f->type).radius + RTS_FRIEND_CLEARANCE - RTS_HIT_RADIUS : RTS_FRIEND_CLEARANCE;
+			if (std::abs(px * dy - py * dx) < clearance * len) return true;
 		}
 	}
 	return false;
@@ -541,6 +597,7 @@ static Soldier *RtsFindTarget(const Squad *sq, const Soldier *s, const RtsWeapon
 	const int64_t range2 = static_cast<int64_t>(wi.range) * wi.range;
 
 	auto collect = [&](const Squad *enemy) {
+		if (enemy->IsAboard() || !RtsCanHurt(wi, enemy->type)) return;
 		for (SoldierID id : enemy->soldiers) {
 			Soldier *e = Soldier::Get(id);
 			if (e->IsAlive() && RtsDistanceSquared(s->x, s->y, e->x, e->y) <= range2) candidates.push_back(e);
@@ -585,20 +642,96 @@ static Soldier *RtsFindTarget(const Squad *sq, const Soldier *s, const RtsWeapon
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s)
 {
 	const Soldier *t = Soldier::GetIfValid(s->target);
-	if (t == nullptr || !t->IsAlive()) return false;
+	if (t == nullptr || !t->IsOnMap()) return false;
 	const Squad *tsq = Squad::GetIfValid(t->squad);
 	return tsq != nullptr && RtsAreEnemies(sq->owner, tsq->owner);
 }
 
 /**
- * Fire one bullet at a point.
+ * An explosion hurts the people near it, less the farther away they are and the better their cover.
+ * Thin armour takes most of it, thick armour all of it.
+ * @param x X of the explosion in RTS units.
+ * @param y Y of the explosion in RTS units.
+ * @param radius How far it reaches, in RTS units.
+ * @param damage Damage in the middle.
+ * @param shooter Whose explosion it is, or INVALID_OWNER.
+ * @param aim_civ The civilian that was shot at on purpose.
+ * @param spare A vehicle that is not hurt: it was hit directly already.
+ */
+static void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, CivilianID aim_civ, const Soldier *spare)
+{
+	const int64_t radius2 = static_cast<int64_t>(radius) * radius;
+	auto damage_at = [&](int32_t px, int32_t py) -> uint {
+		const int64_t d2 = RtsDistanceSquared(x, y, px, py);
+		if (d2 >= radius2) return 0;
+		return static_cast<uint>(damage * (radius - static_cast<int64_t>(RtsIntSqrt(static_cast<uint64_t>(d2)))) / radius);
+	};
+
+	for (Soldier *s : Soldier::Iterate()) {
+		if (!s->IsOnMap() || s == spare) continue;
+		uint loss = damage_at(s->x, s->y);
+		if (loss == 0) continue;
+		if (s->IsVehicle()) {
+			if (RtsGetVehicleInfo(s->type).crushes) continue;
+			loss /= 4;
+		} else {
+			loss = loss * (100 - RtsCoverMissChance(RtsGetCover(s->x, s->y, x, y).cover)) / 100;
+			RtsAddImpact(RtsEffectType::BloodSpurt, s->x, s->y, 0);
+		}
+		s->hp = static_cast<uint16_t>(s->hp > loss ? s->hp - loss : 0);
+		s->MarkDirty();
+	}
+	for (Civilian *c : Civilian::Iterate()) {
+		if (!c->IsVisible()) continue;
+		const uint loss = damage_at(c->x, c->y);
+		if (loss > 0) RtsHitCivilian(c, loss, shooter, c->index == aim_civ, x, y);
+	}
+}
+
+/**
+ * Is a soldier of the own side so close to a point that an explosion there would hurt him?
+ * @param owner The side.
+ * @param x X of the point in RTS units.
+ * @param y Y of the point in RTS units.
+ * @param radius How far the explosion reaches, in RTS units.
+ * @return \c true if there is somebody.
+ */
+static bool RtsFriendNearPoint(Owner owner, int32_t x, int32_t y, int radius)
+{
+	for (const Squad *sq : Squad::Iterate()) {
+		if (sq->owner != owner || sq->IsVehicle() || sq->IsAboard()) continue;
+		for (SoldierID id : sq->soldiers) {
+			const Soldier *f = Soldier::Get(id);
+			if (f->IsAlive() && RtsDistanceSquared(f->x, f->y, x, y) < static_cast<int64_t>(radius) * radius) return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Where bullets leave the weapon: at the end of the barrel of a vehicle. Only for the picture.
+ * @param s The shooter.
+ * @return The point in RTS units.
+ */
+static Point RtsMuzzle(const Soldier *s)
+{
+	if (!s->IsVehicle()) return { s->x, s->y };
+	const RtsVehicleInfo &vi = RtsGetVehicleInfo(s->type);
+	const Point hull = RtsDirectionVector(s->direction);
+	const Point turret = RtsDirectionVector(s->turret);
+	return { s->x + (hull.x * vi.turret_offset + turret.x * vi.barrel) / 256, s->y + (hull.y * vi.turret_offset + turret.y * vi.barrel) / 256 };
+}
+
+/**
+ * Fire one bullet, shell or rocket at a point.
  * @param sq The shooter's squad.
  * @param s The shooter.
  * @param tx X of the target in RTS units.
  * @param ty Y of the target in RTS units.
  * @param wi The shooter's weapon.
+ * @param at_vehicle Is the target a vehicle? Shells aimed at people blow up on the ground next to them.
  */
-static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const RtsWeaponInfo &wi)
+static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const RtsWeaponInfo &wi, bool at_vehicle)
 {
 	const int64_t dx = tx - s->x;
 	const int64_t dy = ty - s->y;
@@ -617,14 +750,25 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 	vx = vx * 1024 / vlen;
 	vy = vy * 1024 / vlen;
 
-	RtsBulletHit hit = RtsTraceBullet(s, vx, vy, static_cast<int64_t>(wi.range) * 5 / 4);
-	if (hit.kind == RtsBulletHit::Kind::Soldier) {
+	int64_t max_dist = static_cast<int64_t>(wi.range) * 5 / 4;
+	if (wi.IsExplosive()) {
+		if (at_vehicle) {
+			max_dist = len + RTS_TILE_UNITS;
+		} else {
+			/* Lands a bit short or far, up to 1/12 of the distance. */
+			const int miss = static_cast<int>(len / 12);
+			max_dist = std::max<int64_t>(RTS_BULLET_STEP, len + static_cast<int>(RandomRange(2 * miss + 1)) - miss);
+		}
+	}
+
+	RtsBulletHit hit = RtsTraceBullet(s, vx, vy, max_dist, wi.IsExplosive());
+	if (hit.kind == RtsBulletHit::Kind::Soldier && !hit.soldier->IsVehicle()) {
 		/* A soldier in cover: the bullet may hit the cover instead. */
 		const RtsCoverInfo ci = RtsGetCover(hit.soldier->x, hit.soldier->y, s->x, s->y);
 		if (ci.cover != RtsCover::None && RandomRange(100) < RtsCoverMissChance(ci.cover)) {
 			switch (ci.cover) {
 				case RtsCover::Building:
-					hit.kind = RtsGetTileCover(ci.tile) == RtsTileCover::House ? RtsBulletHit::Kind::House : RtsBulletHit::Kind::Solid;
+					hit.kind = ci.tile != INVALID_TILE && RtsGetTileCover(ci.tile) == RtsTileCover::House ? RtsBulletHit::Kind::House : RtsBulletHit::Kind::Solid;
 					hit.tile = ci.tile;
 					break;
 				case RtsCover::Trees: hit.kind = RtsBulletHit::Kind::Trees; break;
@@ -642,12 +786,19 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 
 	switch (hit.kind) {
 		case RtsBulletHit::Kind::Soldier:
-			hit.soldier->hp = static_cast<uint8_t>(hit.soldier->hp > damage ? hit.soldier->hp - damage : 0);
+			if (hit.soldier->IsVehicle()) {
+				RtsHitVehicleUnit(hit.soldier, damage, wi.penetration, s->x, s->y);
+				RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
+				break;
+			}
+			if (wi.IsExplosive()) break; // The explosion below.
+			hit.soldier->hp = static_cast<uint16_t>(hit.soldier->hp > damage ? hit.soldier->hp - damage : 0);
 			hit.soldier->MarkDirty(); // Health bar.
 			RtsAddImpact(RtsEffectType::BloodSpurt, hit.soldier->x, hit.soldier->y, travel);
 			break;
 
 		case RtsBulletHit::Kind::Civilian:
+			if (wi.IsExplosive()) break;
 			RtsAddImpact(RtsEffectType::BloodSpurt, hit.civilian->x, hit.civilian->y, travel);
 			RtsHitCivilian(hit.civilian, damage, sq->owner, hit.civilian->index == sq->fire_civ, s->x, s->y);
 			break;
@@ -672,7 +823,19 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 			break;
 	}
 
-	RtsAddTracer(s->x, s->y, ex, ey);
+	if (wi.IsExplosive()) {
+		const Soldier *direct = hit.kind == RtsBulletHit::Kind::Soldier && hit.soldier->IsVehicle() ? hit.soldier : nullptr;
+		/* On the outside of the vehicle, not in its middle. */
+		const int64_t blast = direct == nullptr ? hit.dist : std::max<int64_t>(0, hit.dist - RtsGetVehicleInfo(direct->type).radius);
+		const int32_t bx = s->x + static_cast<int32_t>(vx * blast / 1024);
+		const int32_t by = s->y + static_cast<int32_t>(vy * blast / 1024);
+		RtsExplode(bx, by, wi.splash_radius, wi.splash_damage, sq->owner, sq->fire_civ, direct);
+		RtsAddImpact(RtsEffectType::Explosion, bx, by, travel);
+	}
+
+	const Point muzzle = RtsMuzzle(s);
+	RtsAddTracer(muzzle.x, muzzle.y, ex, ey);
+	if (s->IsVehicle()) RtsAddImpact(RtsEffectType::Spark, muzzle.x, muzzle.y, 0);
 	RtsCiviliansHearShot(s->x, s->y, ex, ey);
 	s->aim_dir = RtsVectorToDirection(dx, dy) == Direction::Invalid ? s->direction : RtsVectorToDirection(dx, dy);
 	s->fire_anim = 6;
@@ -680,18 +843,19 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 }
 
 /**
- * Count a shot of a soldier: the next shot of the burst comes soon, after the burst he reloads.
- * @param s The soldier.
- * @param wi His weapon.
+ * Count a shot: the next shot of the burst comes soon, after the burst the weapon is reloaded.
+ * @param[in,out] burst_left Shots left in the burst.
+ * @param[out] cooldown Ticks until the next shot.
+ * @param wi The weapon.
  */
-static void RtsAfterShot(Soldier *s, const RtsWeaponInfo &wi)
+static void RtsAfterShot(uint8_t &burst_left, uint16_t &cooldown, const RtsWeaponInfo &wi)
 {
-	if (s->burst_left == 0) s->burst_left = wi.burst;
-	s->burst_left--;
-	if (s->burst_left > 0) {
-		s->cooldown = wi.burst_gap;
+	if (burst_left == 0) burst_left = wi.burst;
+	burst_left--;
+	if (burst_left > 0) {
+		cooldown = wi.burst_gap;
 	} else {
-		s->cooldown = static_cast<uint16_t>(wi.reload + RandomRange(wi.reload_random + 1));
+		cooldown = static_cast<uint16_t>(wi.reload + RandomRange(wi.reload_random + 1));
 	}
 }
 
@@ -718,8 +882,8 @@ static bool RtsSoldierShootAtOrder(const Squad *sq, Soldier *s, const RtsWeaponI
 		return true;
 	}
 
-	RtsShoot(sq, s, ax, ay, wi);
-	RtsAfterShot(s, wi);
+	RtsShoot(sq, s, ax, ay, wi, false);
+	RtsAfterShot(s->burst_left, s->cooldown, wi);
 	return true;
 }
 
@@ -764,16 +928,119 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 	}
 	if (s->cooldown > 0) return;
 
-	if (RtsFriendInLineOfFire(sq->owner, s, t->x, t->y)) {
-		/* Do not shoot through a friend: wait a little and try another target. */
+	if (RtsFriendInLineOfFire(sq->owner, s, t->x, t->y) || (wi.IsExplosive() && RtsFriendNearPoint(sq->owner, t->x, t->y, wi.splash_radius))) {
+		/* Do not shoot through a friend (or blow him up): wait a little and try another target. */
 		s->cooldown = RTS_BLOCKED_WAIT_TICKS;
 		s->target = SoldierID::Invalid();
 		s->burst_left = 0;
 		return;
 	}
 
-	RtsShoot(sq, s, t->x, t->y, wi);
-	RtsAfterShot(s, wi);
+	RtsShoot(sq, s, t->x, t->y, wi, t->IsVehicle());
+	RtsAfterShot(s->burst_left, s->cooldown, wi);
+}
+
+/**
+ * Run the fighting of a vehicle for one tick: choose a target, turn the turret to it and shoot with every weapon that is of use.
+ * Called after the vehicle moved in this tick.
+ * @param sq The vehicle.
+ * @param v Its only member.
+ */
+void RtsVehicleCombatTick(Squad *sq, Soldier *v)
+{
+	const RtsVehicleInfo &vi = RtsGetVehicleInfo(sq->type);
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(sq->weapon);
+	if (v->fire_anim > 0) v->fire_anim--;
+	if (v->cooldown > 0) v->cooldown--;
+	if (v->second_cooldown > 0) v->second_cooldown--;
+	if (v->turret_wait > 0) v->turret_wait--;
+
+	Soldier *t = RtsSoldierHasEnemyTarget(sq, v) ? Soldier::Get(v->target) : nullptr;
+	if (t != nullptr && RtsDistanceSquared(v->x, v->y, t->x, t->y) > static_cast<int64_t>(wi.range) * wi.range) t = nullptr;
+	/* Now and then: is the target still in sight, and does it still belong to the enemy the vehicle fights? */
+	const bool rethink = v->burst_left == 0 && (TimerGameTick::counter + v->index.base()) % RTS_RETARGET_INTERVAL == 0;
+	if (t == nullptr || (rethink && ((t->squad != sq->enemy && Squad::IsValidID(sq->enemy)) || !RtsHasLineOfFire(v->x, v->y, t->x, t->y)))) {
+		Soldier *nt = RtsFindTarget(sq, v, wi);
+		if (nt != nullptr && nt != t) {
+			const uint16_t aim = static_cast<uint16_t>(RTS_AIM_TICKS + RandomRange(RTS_AIM_TICKS));
+			v->cooldown = std::max(v->cooldown, aim);
+			v->second_cooldown = std::max(v->second_cooldown, aim);
+			v->burst_left = 0;
+			v->second_burst = 0;
+		}
+		t = nt;
+		v->target = t == nullptr ? SoldierID::Invalid() : t->index;
+	}
+
+	/* Where to aim: at the enemy, else at what the player ordered to shoot at. */
+	int32_t ax = 0;
+	int32_t ay = 0;
+	bool aiming = false;
+	bool at_people = false;
+	if (t != nullptr) {
+		ax = t->x;
+		ay = t->y;
+		aiming = true;
+		at_people = !t->IsVehicle();
+	} else if (RtsGetFireOrderPoint(sq, v->x, v->y, ax, ay)) {
+		aiming = RtsDistanceSquared(v->x, v->y, ax, ay) <= static_cast<int64_t>(wi.range) * wi.range && RtsHasLineOfFire(v->x, v->y, ax, ay);
+		at_people = sq->fire_civ != CivilianID::Invalid();
+	}
+
+	/* The turret follows the target, and points ahead without one. */
+	const Direction want = aiming ? RtsTurnTowards(v->turret, ax - v->x, ay - v->y) : v->direction;
+	if (want != v->turret) {
+		if (v->turret_wait == 0) {
+			const uint diff = (to_underlying(want) - to_underlying(v->turret)) & 7;
+			v->turret = static_cast<Direction>((to_underlying(v->turret) + (diff <= 4 ? 1 : 7)) & 7);
+			v->turret_wait = vi.turret_ticks;
+		}
+		return;
+	}
+	if (!aiming) {
+		v->burst_left = 0;
+		v->second_burst = 0;
+		return;
+	}
+	if (v->cooldown > 0 && v->second_cooldown > 0) return;
+	if (RtsFriendInLineOfFire(sq->owner, v, ax, ay)) return;
+
+	const int64_t dist2 = RtsDistanceSquared(v->x, v->y, ax, ay);
+	/* The gun: not at a single civilian, and not when the shell would hurt own soldiers. */
+	if (v->cooldown == 0 && !(wi.IsExplosive() && ((t == nullptr && at_people) || RtsFriendNearPoint(sq->owner, ax, ay, wi.splash_radius)))) {
+		RtsShoot(sq, v, ax, ay, wi, t != nullptr && t->IsVehicle());
+		RtsAfterShot(v->burst_left, v->cooldown, wi);
+	}
+	/* The machine gun next to it: at people, and at vehicles with thin armour. */
+	if (vi.second_weapon == RtsWeapon::End || v->second_cooldown > 0) return;
+	const RtsWeaponInfo &second = RtsGetWeaponInfo(vi.second_weapon);
+	if (dist2 > static_cast<int64_t>(second.range) * second.range) return;
+	if (!at_people && (t == nullptr || !RtsCanHurt(second, t->type))) return;
+	RtsShoot(sq, v, ax, ay, second, t != nullptr && t->IsVehicle());
+	RtsAfterShot(v->second_burst, v->second_cooldown, second);
+}
+
+/**
+ * A vehicle is destroyed: it explodes, hurts everybody near, and leaves a wreck. Its passengers jump out, badly hurt.
+ * @param sq The vehicle.
+ * @param v Its only member.
+ */
+static void RtsBlowUpVehicle(Squad *sq, const Soldier *v)
+{
+	RtsAddImpact(RtsEffectType::BigExplosion, v->x, v->y, 0);
+	if (_settings_client.sound.disaster) SndPlayTileFx(SND_12_EXPLOSION, v->GetTile());
+	RtsExplode(v->x, v->y, RTS_VEHICLE_BLAST_RADIUS, RTS_VEHICLE_BLAST_DAMAGE, INVALID_OWNER, CivilianID::Invalid(), v);
+	RtsCiviliansHearShot(v->x, v->y, v->x, v->y);
+	RtsAddWreck(v);
+
+	Squad *passengers = RtsGetPassengers(sq);
+	if (passengers == nullptr) return;
+	RtsLetPassengersOut(sq);
+	for (SoldierID id : passengers->soldiers) {
+		Soldier *s = Soldier::Get(id);
+		const uint loss = RTS_BAIL_OUT_DAMAGE_MIN + RandomRange(RTS_BAIL_OUT_DAMAGE_MAX - RTS_BAIL_OUT_DAMAGE_MIN + 1);
+		s->hp = static_cast<uint16_t>(s->hp > loss ? s->hp - loss : 0);
+	}
 }
 
 /**
@@ -784,15 +1051,33 @@ void RtsRemoveDeadSoldiers()
 {
 	static std::vector<SoldierID> dead;
 	dead.clear();
-	for (const Soldier *s : Soldier::Iterate()) {
-		if (!s->IsAlive()) dead.push_back(s->index);
-	}
+	/* Destroyed vehicles explode and may kill others. Those are appended to the list, so chains of explosions work. */
+	auto collect = []() {
+		for (const Soldier *s : Soldier::Iterate()) {
+			if (!s->IsAlive() && std::ranges::find(dead, s->index) == dead.end()) dead.push_back(s->index);
+		}
+	};
+	collect();
 	if (dead.empty()) return;
+
+	for (size_t i = 0; i < dead.size(); i++) {
+		const Soldier *v = Soldier::Get(dead[i]);
+		Squad *sq = Squad::GetIfValid(v->squad);
+		if (!v->IsVehicle() || sq == nullptr) continue;
+		RtsBlowUpVehicle(sq, v);
+		collect();
+	}
 
 	for (SoldierID id : dead) {
 		Soldier *s = Soldier::Get(id);
 		Squad *sq = Squad::GetIfValid(s->squad);
 		if (sq != nullptr) {
+			Debug(Facility::Misc, Severity::Debug1, "[rts] tick {}: squad {} ({}, {}) lost {}, {} left", TimerGameTick::counter, sq->index, sq->owner,
+				sq->IsVehicle() ? RtsGetVehicleInfo(sq->type).name : RtsGetWeaponInfo(sq->weapon).name, s->IsVehicle() ? "the vehicle" : "a soldier", sq->soldiers.size() - 1);
+		}
+		if (sq != nullptr && s->IsVehicle()) {
+			std::erase(sq->soldiers, id);
+		} else if (sq != nullptr) {
 			RtsAddBody(s->x, s->y, s->direction, sq->owner, 0);
 			std::erase(sq->soldiers, id);
 			/* Close the gap in the formation. */
@@ -870,10 +1155,5 @@ void RtsSquadFollowFireOrder(Squad *sq)
 	}
 	if (!replan) return;
 
-	RtsOnSquadOrderChanged(sq);
-	sq->dest = goal;
-	sq->path.clear();
-	sq->path_pos = 0;
-	sq->state = SquadState::NeedPath;
-	RtsOnSquadOrderChanged(sq);
+	sq->GoTo(goal);
 }

@@ -387,6 +387,9 @@ enum class Commands : uint8_t {
 	RtsAttackSquad, ///< order a squad to attack an enemy squad
 	RtsDigTrench, ///< order a squad to dig a trench where it stands
 	RtsFireAt, ///< order a squad to shoot at a civilian or a house
+	RtsSpawnVehicle, ///< spawn a military vehicle (test cheat)
+	RtsBoard, ///< order a squad to get into an armoured personnel carrier
+	RtsUnload, ///< order an armoured personnel carrier to let its squad out
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

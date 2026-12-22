@@ -25,7 +25,7 @@ enum class RtsTileCover : uint8_t {
 enum class RtsCover : uint8_t {
 	None, ///< In the open.
 	Trees, ///< Among trees, or behind them.
-	Building, ///< Behind a house or another building.
+	Building, ///< Behind a house, another building or the wreck of a vehicle.
 	Trench, ///< In a trench.
 	End, ///< End marker.
 };
@@ -33,7 +33,7 @@ enum class RtsCover : uint8_t {
 /** Where a soldier's cover is. */
 struct RtsCoverInfo {
 	RtsCover cover = RtsCover::None; ///< The kind of cover.
-	TileIndex tile = INVALID_TILE; ///< The tile with the cover (the soldier's own tile for trees and trenches).
+	TileIndex tile = INVALID_TILE; ///< The tile with the cover (the soldier's own tile for trees and trenches, INVALID_TILE for a wreck).
 };
 
 /** A trench, finished or being dug. Part of the game state. */

@@ -22,4 +22,6 @@ add_files(
     rts_type.h
     rts_unit.cpp
     rts_unit.h
+    rts_vehicle.cpp
+    rts_vehicle.h
 )
