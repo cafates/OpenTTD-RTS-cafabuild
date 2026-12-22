@@ -226,7 +226,7 @@ void Civilian::ChooseNextTile()
 	for (uint i = 0; i < steps; i++) {
 		auto [dx, dy] = _rts_all_steps[i];
 		TileIndex tile = RtsNeighbour(cur, dx, dy);
-		if (tile == INVALID_TILE || !RtsIsTileWalkable(tile)) continue;
+		if (tile == INVALID_TILE || !RtsIsTileWalkable(tile) || !RtsIsStepAllowed(cur, tile)) continue;
 		if (dx != 0 && dy != 0) {
 			/* Diagonally only when both tiles beside the way are free, so the straight line stays on walkable land. */
 			TileIndex a = RtsNeighbour(cur, dx, 0);

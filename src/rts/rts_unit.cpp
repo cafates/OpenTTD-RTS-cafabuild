@@ -210,8 +210,6 @@ TileIndex RtsTileAt(int32_t x, int32_t y)
  */
 int32_t RtsGroundHeight(int32_t x, int32_t y)
 {
-	const int max_x = static_cast<int>(Map::MaxX() * TILE_SIZE);
-	const int max_y = static_cast<int>(Map::MaxY() * TILE_SIZE);
 	x = std::max(x, 0);
 	y = std::max(y, 0);
 	const int wx = x / RTS_SUBPIXELS;
@@ -219,7 +217,7 @@ int32_t RtsGroundHeight(int32_t x, int32_t y)
 	const int fx = x % RTS_SUBPIXELS;
 	const int fy = y % RTS_SUBPIXELS;
 
-	auto height = [&](int px, int py) { return GetSlopePixelZ(Clamp(px, 0, max_x), Clamp(py, 0, max_y)); };
+	auto height = [&](int px, int py) { return RtsGroundPixelZ(px, py); };
 	const int z00 = height(wx, wy);
 	const int z10 = height(wx + 1, wy);
 	const int z01 = height(wx, wy + 1);
