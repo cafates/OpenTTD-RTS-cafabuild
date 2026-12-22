@@ -33,6 +33,7 @@
 #include "../timer/timer_game_calendar.h"
 #include "../timer/timer_game_economy.h"
 #include "../timer/timer_game_realtime.h"
+#include "../rts/rts_cmd.h"
 #include <mutex>
 #include <condition_variable>
 
@@ -1112,7 +1113,8 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::ReceiveClientCommand(Packet &p
 		return this->SendError(NetworkErrorCode::NotExpected);
 	}
 
-	if (this->incoming_queue.size() >= _settings_client.network.max_commands_in_queue) {
+	/* OpenTTD RTS: orders to many squads arrive at once. */
+	if (this->incoming_queue.size() >= std::max<size_t>(_settings_client.network.max_commands_in_queue, RTS_MIN_COMMANDS_IN_QUEUE)) {
 		return this->SendError(NetworkErrorCode::TooManyCommands);
 	}
 

@@ -21,6 +21,14 @@
 #include "../town_type.h"
 #include "rts_type.h"
 
+/**
+ * An order to the selected squads is one command per squad, all at once. The usual limits of the server are made for
+ * building tools: it would take many frames to give the order to everybody, and the server would even disconnect a
+ * player with more than 16 squads. The settings only count when they are higher; players have the old values in their openttd.cfg.
+ */
+static constexpr int RTS_MIN_COMMANDS_PER_FRAME = 16;
+static constexpr size_t RTS_MIN_COMMANDS_IN_QUEUE = 2048; ///< See #RTS_MIN_COMMANDS_PER_FRAME.
+
 CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers, RtsWeapon weapon, bool hostile);
 CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex dest, bool walk_only);
 CommandCost CmdRtsRemoveSquad(DoCommandFlags flags, SquadID squad_id);
