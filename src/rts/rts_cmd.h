@@ -18,6 +18,7 @@
 #define RTS_CMD_H
 
 #include "../command_type.h"
+#include "../town_type.h"
 #include "rts_type.h"
 
 CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldiers, RtsWeapon weapon, bool hostile);
@@ -29,6 +30,13 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 CommandCost CmdRtsSpawnVehicle(DoCommandFlags flags, TileIndex tile, RtsUnitType type, bool hostile);
 CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_id);
 CommandCost CmdRtsUnload(DoCommandFlags flags, SquadID carrier_id);
+CommandCost CmdRtsBuild(DoCommandFlags flags, TileIndex tile, RtsBuildingType type, SquadID squad_id);
+CommandCost CmdRtsWork(DoCommandFlags flags, SquadID squad_id, RtsBuildingID building_id);
+CommandCost CmdRtsEnter(DoCommandFlags flags, SquadID squad_id, RtsBuildingID building_id);
+CommandCost CmdRtsHire(DoCommandFlags flags, RtsBuildingID building_id, TownID town_id, RtsHire hire);
+CommandCost CmdRtsCancelHire(DoCommandFlags flags, RtsBuildingID building_id, TownID town_id, uint8_t position);
+CommandCost CmdRtsSetRally(DoCommandFlags flags, RtsBuildingID building_id, TownID town_id, TileIndex tile);
+CommandCost CmdRtsClaimTown(DoCommandFlags flags, TownID town_id);
 
 DEF_CMD_TRAIT(Commands::RtsSpawnSquad, CmdRtsSpawnSquad, {}, CommandType::VehicleConstruction)
 DEF_CMD_TRAIT(Commands::RtsMoveSquad, CmdRtsMoveSquad, CommandFlag::NoEst, CommandType::VehicleManagement)
@@ -39,5 +47,14 @@ DEF_CMD_TRAIT(Commands::RtsFireAt, CmdRtsFireAt, CommandFlag::NoEst, CommandType
 DEF_CMD_TRAIT(Commands::RtsSpawnVehicle, CmdRtsSpawnVehicle, {}, CommandType::VehicleConstruction)
 DEF_CMD_TRAIT(Commands::RtsBoard, CmdRtsBoard, CommandFlag::NoEst, CommandType::VehicleManagement)
 DEF_CMD_TRAIT(Commands::RtsUnload, CmdRtsUnload, CommandFlag::NoEst, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsBuild, CmdRtsBuild, CommandFlag::Auto, CommandType::LandscapeConstruction)
+DEF_CMD_TRAIT(Commands::RtsWork, CmdRtsWork, CommandFlag::NoEst, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsEnter, CmdRtsEnter, CommandFlag::NoEst, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsHire, CmdRtsHire, CommandFlag::NoEst, CommandType::VehicleConstruction)
+DEF_CMD_TRAIT(Commands::RtsCancelHire, CmdRtsCancelHire, CommandFlag::NoEst, CommandType::VehicleConstruction)
+DEF_CMD_TRAIT(Commands::RtsSetRally, CmdRtsSetRally, CommandFlag::NoEst, CommandType::RouteManagement)
+DEF_CMD_TRAIT(Commands::RtsClaimTown, CmdRtsClaimTown, CommandFlag::NoEst, CommandType::OtherManagement)
+
+CommandCost RtsCheckSquadOwnership(const Squad *sq);
 
 #endif /* RTS_CMD_H */

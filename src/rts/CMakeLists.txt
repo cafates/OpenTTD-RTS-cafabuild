@@ -2,6 +2,11 @@
 add_files(
     rts.cpp
     rts.h
+    rts_base_cmd.cpp
+    rts_base_gui.cpp
+    rts_base_gui.h
+    rts_building.cpp
+    rts_building.h
     rts_civilian.cpp
     rts_civilian.h
     rts_cmd.cpp
@@ -19,6 +24,8 @@ add_files(
     rts_position.cpp
     rts_sl.cpp
     rts_sprites.h
+    rts_town.cpp
+    rts_town.h
     rts_type.h
     rts_unit.cpp
     rts_unit.h

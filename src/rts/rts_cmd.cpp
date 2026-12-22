@@ -14,9 +14,9 @@
 #include "../direction_func.h"
 #include "../map_func.h"
 #include "../openttd.h"
-#include "../core/random_func.hpp"
 #include "../town.h"
 #include "../town_map.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_cmd.h"
 #include "rts_combat.h"
@@ -36,10 +36,25 @@
  * @param sq The squad.
  * @return An error if not.
  */
-static CommandCost RtsCheckSquadOwnership(const Squad *sq)
+CommandCost RtsCheckSquadOwnership(const Squad *sq)
 {
 	if (sq->owner == RTS_HOSTILE_OWNER) return CommandCost();
+	if (sq->owner == RTS_MILITIA_OWNER) return CMD_ERROR;
 	return CheckOwnership(sq->owner);
+}
+
+/**
+ * Is a squad in a pillbox from which it can shoot at a point? Then it stays inside when it is ordered to.
+ * @param sq The squad.
+ * @param x X of the point in RTS units.
+ * @param y Y of the point in RTS units.
+ * @return \c true if it can.
+ */
+static bool RtsCanShootFromBunker(const Squad *sq, int32_t x, int32_t y)
+{
+	if (!sq->IsInBunker()) return false;
+	const int64_t range = RtsGetWeaponInfo(sq->weapon).range;
+	return RtsDistanceSquared(sq->x, sq->y, x, y) <= range * range && RtsHasLineOfFire(sq->x, sq->y, x, y);
 }
 
 /**
@@ -61,22 +76,7 @@ CommandCost CmdRtsSpawnSquad(DoCommandFlags flags, TileIndex tile, uint8_t soldi
 	if (!Squad::CanAllocateItem() || !Soldier::CanAllocateItem(soldiers)) return CommandCost(STR_ERROR_RTS_TOO_MANY_UNITS);
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		int32_t cx = TileX(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
-		int32_t cy = TileY(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
-		Squad *sq = Squad::Create(hostile ? RTS_HOSTILE_OWNER : _current_company, weapon, cx, cy);
-		const RtsWeaponInfo &wi = RtsGetWeaponInfo(weapon);
-
-		/* Reserve the slots first: the formation depends on the size of the squad. */
-		sq->soldiers.resize(soldiers, SoldierID::Invalid());
-		for (uint8_t slot = 0; slot < soldiers; slot++) {
-			Point spot = sq->GetWalkableFormationSpot(slot);
-			Soldier *s = Soldier::Create(sq->index, slot, spot.x, spot.y);
-			s->direction = sq->facing;
-			/* Not everybody ready to shoot at the same moment. */
-			s->cooldown = static_cast<uint16_t>(RandomRange(wi.reload));
-			sq->soldiers[slot] = s->index;
-			s->UpdateDrawCache();
-		}
+		RtsCreateSquad(hostile ? RTS_HOSTILE_OWNER : _current_company, tile, weapon, soldiers);
 	}
 
 	return CommandCost();
@@ -102,6 +102,7 @@ CommandCost CmdRtsMoveSquad(DoCommandFlags flags, SquadID squad_id, TileIndex de
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag.
+		sq->LeaveBunker();
 		sq->ClearOrders(); // A move order ends an attack, digging and so on.
 		sq->dest = dest;
 		sq->path.clear();
@@ -159,9 +160,15 @@ CommandCost CmdRtsAttackSquad(DoCommandFlags flags, SquadID squad_id, SquadID ta
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		const bool stay = RtsCanShootFromBunker(sq, target->x, target->y);
+		if (!stay) sq->LeaveBunker();
 		sq->ClearOrders();
 		sq->target = target->index;
 		sq->enemy = target->index;
+		if (stay) {
+			RtsOnSquadOrderChanged(sq);
+			return CommandCost();
+		}
 		/* Walk towards the target; the squad stops by itself once it can shoot. */
 		sq->dest = target->GetTile();
 		sq->path.clear();
@@ -191,6 +198,7 @@ CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id)
 
 	if (sq->IsVehicle()) return CommandCost(STR_ERROR_RTS_VEHICLES_CAN_T_DIG);
 
+	if (sq->IsInBunker()) return CommandCost(STR_ERROR_RTS_CAN_T_DIG_HERE);
 	const TileIndex centre = sq->GetTile();
 	if (!RtsCanDigTrench(centre)) {
 		return CommandCost(RtsIsTrench(centre) ? STR_ERROR_RTS_ALREADY_TRENCH : STR_ERROR_RTS_CAN_T_DIG_HERE);
@@ -244,6 +252,10 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 	if (civ_id != CivilianID::Invalid()) {
 		const Civilian *c = Civilian::GetIfValid(civ_id);
 		if (c == nullptr || !c->IsVisible()) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
+	} else if (const RtsBuilding *b = RtsGetBuildingAt(tile); b != nullptr) {
+		if (!RtsAreEnemies(sq->owner, b->GetOwner())) return CommandCost(STR_ERROR_RTS_NOT_AN_ENEMY);
+		if (!RtsCanHurtBuilding(sq, b)) return CommandCost(STR_ERROR_RTS_ARMOUR_TOO_THICK);
+		house = b->tile;
 	} else {
 		if (tile >= Map::Size() || !IsValidTile(tile) || !IsTileType(tile, TileType::House)) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
 		HouseID type = GetHouseType(tile);
@@ -252,6 +264,10 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
+		const Civilian *c = Civilian::GetIfValid(civ_id);
+		const int32_t tx = c != nullptr ? c->x : TileX(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+		const int32_t ty = c != nullptr ? c->y : TileY(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+		if (!RtsCanShootFromBunker(sq, tx, ty)) sq->LeaveBunker();
 		sq->ClearOrders();
 		sq->fire_civ = civ_id;
 		sq->fire_tile = house;
@@ -280,17 +296,7 @@ CommandCost CmdRtsSpawnVehicle(DoCommandFlags flags, TileIndex tile, RtsUnitType
 	if (!Squad::CanAllocateItem() || !Soldier::CanAllocateItem()) return CommandCost(STR_ERROR_RTS_TOO_MANY_UNITS);
 
 	if (flags.Test(DoCommandFlag::Execute)) {
-		const int32_t cx = TileX(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
-		const int32_t cy = TileY(tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
-		Squad *sq = Squad::Create(hostile ? RTS_HOSTILE_OWNER : _current_company, RtsGetVehicleInfo(type).weapon, cx, cy);
-		sq->type = type;
-		Soldier *v = Soldier::Create(sq->index, 0, cx, cy);
-		v->type = type;
-		v->hp = RtsUnitMaxHp(type);
-		v->direction = sq->facing;
-		v->turret = sq->facing;
-		sq->soldiers.push_back(v->index);
-		v->UpdateDrawCache();
+		RtsCreateVehicle(hostile ? RTS_HOSTILE_OWNER : _current_company, tile, type);
 	}
 
 	return CommandCost();
@@ -318,6 +324,7 @@ CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_
 	if (flags.Test(DoCommandFlag::Execute)) {
 		if (carrier->state != SquadState::Idle) carrier->Stop();
 		RtsOnSquadOrderChanged(sq);
+		sq->LeaveBunker();
 		sq->ClearOrders();
 		sq->board = carrier->index;
 		sq->GoTo(carrier->GetTile());
@@ -327,9 +334,9 @@ CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_
 }
 
 /**
- * Order an armoured personnel carrier to let its squad out.
+ * Order an armoured personnel carrier to let its squad out, or a squad to get out of its pillbox.
  * @param flags Type of operation.
- * @param carrier_id The carrier.
+ * @param carrier_id The carrier, or the squad in a pillbox.
  * @return The cost of this operation or an error.
  */
 CommandCost CmdRtsUnload(DoCommandFlags flags, SquadID carrier_id)
@@ -339,6 +346,14 @@ CommandCost CmdRtsUnload(DoCommandFlags flags, SquadID carrier_id)
 
 	CommandCost ret = RtsCheckSquadOwnership(carrier);
 	if (ret.Failed()) return ret;
+	if (carrier->IsInBunker()) {
+		if (flags.Test(DoCommandFlag::Execute)) {
+			RtsOnSquadOrderChanged(carrier);
+			carrier->ClearOrders();
+			carrier->LeaveBunker();
+		}
+		return CommandCost();
+	}
 	if (RtsGetPassengers(carrier) == nullptr) return CommandCost(STR_ERROR_RTS_CARRIER_EMPTY);
 
 	if (flags.Test(DoCommandFlag::Execute)) RtsLetPassengersOut(carrier);

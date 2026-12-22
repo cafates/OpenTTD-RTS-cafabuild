@@ -20,27 +20,30 @@ company colour range: OpenTTD recolours them to the owner's colour.
 
 Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     0           sprite count (pseudo sprite, loaded but unused)
-    1 .. 224    soldiers: 4 weapons (rifle, smg, mg, at = rocket launcher)
+    1 .. 280    soldiers: 5 weapons (rifle, smg, mg, at = rocket launcher, eng = engineer with a pistol)
                 x 8 directions (OpenTTD Direction order N, NE, E, SE, S, SW, W, NW)
                 x 7 frames (0 = standing, 1-4 = walking, 5 = aiming, 6 = shooting)
-    225         selection ring (drawn under a selected soldier)
-    226         destination flag (drawn at a selected squad's destination)
-    227 .. 250  falling soldier: 8 directions x 3 frames (hit, falling, lying)
-    251 .. 253  blood pools (3 variants)
-    254 .. 255  blood spurt (2 frames)
-    256 .. 258  dust of a bullet hitting the ground (3 frames)
-    259 .. 260  spark of a bullet hitting a building or vehicle (2 frames)
-    261         attack marker (above an attacked squad)
-    262 .. 277  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
-    278         pit of a trench (several are drawn along the trench line)
-    279         parapet drawn in front of a soldier standing in a trench
-    280 .. 423  civilians: 2 bodies (man, woman) x 8 directions
+    281         selection ring (drawn under a selected soldier)
+    282         destination flag (drawn at a selected squad's destination)
+    283 .. 306  falling soldier: 8 directions x 3 frames (hit, falling, lying)
+    307 .. 309  blood pools (3 variants)
+    310 .. 311  blood spurt (2 frames)
+    312 .. 314  dust of a bullet hitting the ground (3 frames)
+    315 .. 316  spark of a bullet hitting a building or vehicle (2 frames)
+    317         attack marker (above an attacked squad)
+    318 .. 333  digging soldier: 8 directions x 2 frames (shovel up, shovel in the ground)
+    334         pit of a trench (several are drawn along the trench line)
+    335         parapet drawn in front of a soldier standing in a trench
+    336 .. 479  civilians: 2 bodies (man, woman) x 8 directions
                 x 9 frames (0 = standing, 1-4 = walking, 5-8 = running in panic)
-    424 .. 471  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
-    472 .. 495  hulls of vehicles: 3 kinds (tank, armoured car, armoured personnel carrier) x 8 directions
-    496 .. 519  turrets of the same vehicles, drawn on top of the hull
-    520 .. 543  burnt out wrecks of the same vehicles
-    544         selection ring of vehicles
+    480 .. 527  falling civilians: 2 bodies x 8 directions x 3 frames (hit, falling, lying)
+    528 .. 551  hulls of vehicles: 3 kinds (tank, armoured car, armoured personnel carrier) x 8 directions
+    552 .. 575  turrets of the same vehicles, drawn on top of the hull
+    576 .. 599  burnt out wrecks of the same vehicles
+    600         selection ring of vehicles
+    601         flag in the centre of a town
+    602 .. 613  buildings: 4 kinds (barracks, workshop, depot, pillbox)
+                x 3 stages (foundation, walls, finished), anchored at the northern corner
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.
@@ -54,6 +57,7 @@ import sys
 
 from PIL import Image
 
+from buildings import draw_buildings, draw_town_flag
 from vehicles import draw_vehicles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,7 +127,7 @@ CIV_TROUSERS = nearest((60, 60, 68))
 STOCKINGS = nearest((176, 128, 104))
 SHOES = nearest((36, 28, 20))
 
-WEAPONS = ['rifle', 'smg', 'mg', 'at']
+WEAPONS = ['rifle', 'smg', 'mg', 'at', 'eng']
 
 # The figure is drawn on a 7 x 12 grid (as in M1) inside a wider canvas,
 # so a weapon held to the side fits.
@@ -204,7 +208,7 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
         return METAL, METAL_LIGHT
 
     body_c, tip_c = weapon_colours()
-    length = {'rifle': 5, 'smg': 3, 'mg': 6, 'at': 4}[weapon]
+    length = {'rifle': 5, 'smg': 3, 'mg': 6, 'at': 4, 'eng': 2}[weapon]
 
     if aiming and pose == 'normal':
         # Arms forward, weapon pointing where the soldier looks.
@@ -270,7 +274,23 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
             px(5 + hx, 5 + (1 if swing < 0 else 0), SKIN_DARK)
 
         if pose == 'normal':
-            if weapon == 'smg':
+            if weapon == 'eng':
+                # The pistol is in its holster: a knapsack with a shovel on the back instead.
+                if back:
+                    for y in range(4, 7):
+                        for x in range(2, 5):
+                            px(x, y, DIRT if y == 4 else DIRT_DARK)
+                    px(3, 3, METAL_LIGHT)
+                    px(3, 5, RIFLE)
+                elif profile:
+                    for y in range(4, 7):
+                        px(3 - side * 2, y, DIRT if y == 4 else DIRT_DARK)
+                    px(3 - side * 2, 3, METAL_LIGHT)
+                else:
+                    px(4, 4, DIRT_DARK)
+                    px(3, 5, DIRT_DARK)
+                    px(2, 6, DIRT_DARK)
+            elif weapon == 'smg':
                 # Held across the chest.
                 if profile:
                     for k in range(0, 3):
@@ -292,22 +312,23 @@ def draw_soldier(facing, frame, weapon='rifle', pose='normal'):
                     if weapon == 'at' and y > 2:
                         px(rx + (1 if side == 0 else -side), y, TUBE_LIGHT)
 
-    # Head with helmet.
+    # Head with helmet. Engineers have sand-coloured ones, to tell them apart.
+    helmet, helmet_light = (DUST_DARK, DUST) if weapon == 'eng' else (HELMET, HELMET_LIGHT)
     for x in range(2, 5):
-        px(x + hx, 0 + hy, HELMET)
-        px(x + hx, 1 + hy, HELMET_LIGHT if x == 2 else HELMET)
-    px(1 + hx, 1 + hy, HELMET)
-    px(5 + hx, 1 + hy, HELMET)
+        px(x + hx, 0 + hy, helmet)
+        px(x + hx, 1 + hy, helmet_light if x == 2 else helmet)
+    px(1 + hx, 1 + hy, helmet)
+    px(5 + hx, 1 + hy, helmet)
     for x in range(2, 5):
         px(x + hx, 2 + hy, SKIN)
         px(x + hx, 3 + hy, SKIN_DARK)
     if back:
         # Seen from behind: helmet and neck only.
         for x in range(2, 5):
-            px(x + hx, 2 + hy, HELMET)
+            px(x + hx, 2 + hy, helmet)
     elif profile:
         # Face on the facing side, back of the head darker.
-        px(3 - side + hx, 2 + hy, HELMET)
+        px(3 - side + hx, 2 + hy, helmet)
 
     return img
 
@@ -745,7 +766,7 @@ def main():
             sprites.append((draw_digger(facing, frame), -FEET_X, -FEET_Y))
     sprites.append(draw_trench_pit())
     sprites.append(draw_trench_parapet())
-    assert len(sprites) == 279, len(sprites)
+    assert len(sprites) == 335, len(sprites)
     for woman in (False, True):
         for _, facing in DIRECTIONS:
             for frame in range(9):
@@ -755,16 +776,21 @@ def main():
             sprites.append((draw_civilian(facing, 0, woman, 'hit'), -FEET_X, -FEET_Y))
             sprites.append((draw_civilian_falling(facing, woman), -FEET_X, -FEET_Y))
             sprites.append(draw_civilian_lying(facing, woman))
-    assert len(sprites) == 471, len(sprites)
+    assert len(sprites) == 527, len(sprites)
     sprites += draw_vehicles(nearest)
     sprites.append(draw_vehicle_ring())
-    assert len(sprites) == 544, len(sprites)
+    sprites.append(draw_town_flag(nearest))
+    sprites += draw_buildings(nearest)
+    assert len(sprites) == 613, len(sprites)
 
-    # Lay the sprites out in a sheet, one row per direction.
+    # Lay the sprites out in a sheet, one row per direction. The buildings need larger cells, below the others.
     cell_w, cell_h, pad = 50, 34, 1
     per_row = 7
-    rows = (len(sprites) + per_row - 1) // per_row
-    sheet = Image.new('P', (per_row * cell_w, rows * cell_h), 0)
+    large = 4 * 3
+    small = len(sprites) - large
+    rows = (small + per_row - 1) // per_row
+    large_w, large_h, large_per_row = 130, 92, 3
+    sheet = Image.new('P', (large_per_row * large_w, rows * cell_h + large // large_per_row * large_h), 0)
     flat = []
     for c in PAL:
         flat.extend(c)
@@ -779,8 +805,14 @@ def main():
     for i, (rows_px, xrel, yrel) in enumerate(sprites):
         h = len(rows_px)
         w = len(rows_px[0])
-        cx = (i % per_row) * cell_w + pad
-        cy = (i // per_row) * cell_h + pad
+        if i < small:
+            cx = (i % per_row) * cell_w + pad
+            cy = (i // per_row) * cell_h + pad
+            assert w < cell_w and h < cell_h, (i, w, h)
+        else:
+            cx = ((i - small) % large_per_row) * large_w + pad
+            cy = rows * cell_h + ((i - small) // large_per_row) * large_h + pad
+            assert w < large_w and h < large_h, (i, w, h)
         for y in range(h):
             for x in range(w):
                 sheet.putpixel((cx + x, cy + y), rows_px[y][x])

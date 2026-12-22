@@ -56,6 +56,20 @@ size_t ObjectSpec::Count()
 	static ObjectSpec empty = {};
 
 	assert(index < NUM_OBJECTS);
+	if (index == OBJECT_RTS_BUILDING) {
+		/* OpenTTD RTS: military buildings do not come from a NewGRF, and cannot be built like other objects. */
+		static const ObjectSpec rts_building = []() {
+			ObjectSpec spec{};
+			spec.name = STR_RTS_BUILDING;
+			spec.size = 0x11;
+			spec.clear_cost_multiplier = 1;
+			spec.flags = ObjectFlag::OnlyInGame;
+			spec.height = 1;
+			spec.views = 1;
+			return spec;
+		}();
+		return &rts_building;
+	}
 	if (index >= _object_specs.size()) return &empty;
 	return &_object_specs[index];
 }

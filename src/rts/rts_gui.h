@@ -38,6 +38,7 @@ EventState RtsHandleMouseLoop();
 void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
 EventState RtsHandleKeypress(uint16_t keycode);
 
+void RtsMarkRallyDirty(TileIndex tile);
 TileIndex RtsGetMainViewportCentreTile();
 PaletteID RtsGetOwnerPalette(Owner owner);
 

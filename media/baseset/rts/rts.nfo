@@ -226,43 +226,43 @@
     222 sprites/rts.png 8bpp 201 1055 13 12 -6 -11 normal
     223 sprites/rts.png 8bpp 251 1055 13 12 -6 -11 normal
     224 sprites/rts.png 8bpp 301 1055 13 12 -6 -11 normal
-    225 sprites/rts.png 8bpp 1 1089 11 5 -5 -2 normal
-    226 sprites/rts.png 8bpp 51 1089 6 10 0 -9 normal
+    225 sprites/rts.png 8bpp 1 1089 13 12 -6 -11 normal
+    226 sprites/rts.png 8bpp 51 1089 13 12 -6 -11 normal
     227 sprites/rts.png 8bpp 101 1089 13 12 -6 -11 normal
     228 sprites/rts.png 8bpp 151 1089 13 12 -6 -11 normal
-    229 sprites/rts.png 8bpp 201 1089 15 9 -7 -5 normal
+    229 sprites/rts.png 8bpp 201 1089 13 12 -6 -11 normal
     230 sprites/rts.png 8bpp 251 1089 13 12 -6 -11 normal
     231 sprites/rts.png 8bpp 301 1089 13 12 -6 -11 normal
-    232 sprites/rts.png 8bpp 1 1123 15 9 -7 -5 normal
+    232 sprites/rts.png 8bpp 1 1123 13 12 -6 -11 normal
     233 sprites/rts.png 8bpp 51 1123 13 12 -6 -11 normal
     234 sprites/rts.png 8bpp 101 1123 13 12 -6 -11 normal
-    235 sprites/rts.png 8bpp 151 1123 15 9 -7 -5 normal
+    235 sprites/rts.png 8bpp 151 1123 13 12 -6 -11 normal
     236 sprites/rts.png 8bpp 201 1123 13 12 -6 -11 normal
     237 sprites/rts.png 8bpp 251 1123 13 12 -6 -11 normal
-    238 sprites/rts.png 8bpp 301 1123 15 9 -7 -5 normal
+    238 sprites/rts.png 8bpp 301 1123 13 12 -6 -11 normal
     239 sprites/rts.png 8bpp 1 1157 13 12 -6 -11 normal
     240 sprites/rts.png 8bpp 51 1157 13 12 -6 -11 normal
-    241 sprites/rts.png 8bpp 101 1157 15 9 -7 -5 normal
+    241 sprites/rts.png 8bpp 101 1157 13 12 -6 -11 normal
     242 sprites/rts.png 8bpp 151 1157 13 12 -6 -11 normal
     243 sprites/rts.png 8bpp 201 1157 13 12 -6 -11 normal
-    244 sprites/rts.png 8bpp 251 1157 15 9 -7 -5 normal
+    244 sprites/rts.png 8bpp 251 1157 13 12 -6 -11 normal
     245 sprites/rts.png 8bpp 301 1157 13 12 -6 -11 normal
     246 sprites/rts.png 8bpp 1 1191 13 12 -6 -11 normal
-    247 sprites/rts.png 8bpp 51 1191 15 9 -7 -5 normal
+    247 sprites/rts.png 8bpp 51 1191 13 12 -6 -11 normal
     248 sprites/rts.png 8bpp 101 1191 13 12 -6 -11 normal
     249 sprites/rts.png 8bpp 151 1191 13 12 -6 -11 normal
-    250 sprites/rts.png 8bpp 201 1191 15 9 -7 -5 normal
-    251 sprites/rts.png 8bpp 251 1191 5 3 -2 -1 normal
-    252 sprites/rts.png 8bpp 301 1191 7 4 -3 -2 normal
-    253 sprites/rts.png 8bpp 1 1225 6 3 -3 -1 normal
-    254 sprites/rts.png 8bpp 51 1225 3 3 -1 -7 normal
-    255 sprites/rts.png 8bpp 101 1225 5 4 -2 -7 normal
-    256 sprites/rts.png 8bpp 151 1225 3 2 -1 -2 normal
-    257 sprites/rts.png 8bpp 201 1225 4 3 -2 -3 normal
-    258 sprites/rts.png 8bpp 251 1225 4 3 -2 -3 normal
-    259 sprites/rts.png 8bpp 301 1225 3 3 -1 -7 normal
-    260 sprites/rts.png 8bpp 1 1259 3 3 -1 -7 normal
-    261 sprites/rts.png 8bpp 51 1259 7 4 -3 -4 normal
+    250 sprites/rts.png 8bpp 201 1191 13 12 -6 -11 normal
+    251 sprites/rts.png 8bpp 251 1191 13 12 -6 -11 normal
+    252 sprites/rts.png 8bpp 301 1191 13 12 -6 -11 normal
+    253 sprites/rts.png 8bpp 1 1225 13 12 -6 -11 normal
+    254 sprites/rts.png 8bpp 51 1225 13 12 -6 -11 normal
+    255 sprites/rts.png 8bpp 101 1225 13 12 -6 -11 normal
+    256 sprites/rts.png 8bpp 151 1225 13 12 -6 -11 normal
+    257 sprites/rts.png 8bpp 201 1225 13 12 -6 -11 normal
+    258 sprites/rts.png 8bpp 251 1225 13 12 -6 -11 normal
+    259 sprites/rts.png 8bpp 301 1225 13 12 -6 -11 normal
+    260 sprites/rts.png 8bpp 1 1259 13 12 -6 -11 normal
+    261 sprites/rts.png 8bpp 51 1259 13 12 -6 -11 normal
     262 sprites/rts.png 8bpp 101 1259 13 12 -6 -11 normal
     263 sprites/rts.png 8bpp 151 1259 13 12 -6 -11 normal
     264 sprites/rts.png 8bpp 201 1259 13 12 -6 -11 normal
@@ -279,46 +279,46 @@
     275 sprites/rts.png 8bpp 51 1327 13 12 -6 -11 normal
     276 sprites/rts.png 8bpp 101 1327 13 12 -6 -11 normal
     277 sprites/rts.png 8bpp 151 1327 13 12 -6 -11 normal
-    278 sprites/rts.png 8bpp 201 1327 9 5 -4 -2 normal
-    279 sprites/rts.png 8bpp 251 1327 7 3 -3 -2 normal
+    278 sprites/rts.png 8bpp 201 1327 13 12 -6 -11 normal
+    279 sprites/rts.png 8bpp 251 1327 13 12 -6 -11 normal
     280 sprites/rts.png 8bpp 301 1327 13 12 -6 -11 normal
-    281 sprites/rts.png 8bpp 1 1361 13 12 -6 -11 normal
-    282 sprites/rts.png 8bpp 51 1361 13 12 -6 -11 normal
+    281 sprites/rts.png 8bpp 1 1361 11 5 -5 -2 normal
+    282 sprites/rts.png 8bpp 51 1361 6 10 0 -9 normal
     283 sprites/rts.png 8bpp 101 1361 13 12 -6 -11 normal
     284 sprites/rts.png 8bpp 151 1361 13 12 -6 -11 normal
-    285 sprites/rts.png 8bpp 201 1361 13 12 -6 -11 normal
+    285 sprites/rts.png 8bpp 201 1361 15 9 -7 -5 normal
     286 sprites/rts.png 8bpp 251 1361 13 12 -6 -11 normal
     287 sprites/rts.png 8bpp 301 1361 13 12 -6 -11 normal
-    288 sprites/rts.png 8bpp 1 1395 13 12 -6 -11 normal
+    288 sprites/rts.png 8bpp 1 1395 15 9 -7 -5 normal
     289 sprites/rts.png 8bpp 51 1395 13 12 -6 -11 normal
     290 sprites/rts.png 8bpp 101 1395 13 12 -6 -11 normal
-    291 sprites/rts.png 8bpp 151 1395 13 12 -6 -11 normal
+    291 sprites/rts.png 8bpp 151 1395 15 9 -7 -5 normal
     292 sprites/rts.png 8bpp 201 1395 13 12 -6 -11 normal
     293 sprites/rts.png 8bpp 251 1395 13 12 -6 -11 normal
-    294 sprites/rts.png 8bpp 301 1395 13 12 -6 -11 normal
+    294 sprites/rts.png 8bpp 301 1395 15 9 -7 -5 normal
     295 sprites/rts.png 8bpp 1 1429 13 12 -6 -11 normal
     296 sprites/rts.png 8bpp 51 1429 13 12 -6 -11 normal
-    297 sprites/rts.png 8bpp 101 1429 13 12 -6 -11 normal
+    297 sprites/rts.png 8bpp 101 1429 15 9 -7 -5 normal
     298 sprites/rts.png 8bpp 151 1429 13 12 -6 -11 normal
     299 sprites/rts.png 8bpp 201 1429 13 12 -6 -11 normal
-    300 sprites/rts.png 8bpp 251 1429 13 12 -6 -11 normal
+    300 sprites/rts.png 8bpp 251 1429 15 9 -7 -5 normal
     301 sprites/rts.png 8bpp 301 1429 13 12 -6 -11 normal
     302 sprites/rts.png 8bpp 1 1463 13 12 -6 -11 normal
-    303 sprites/rts.png 8bpp 51 1463 13 12 -6 -11 normal
+    303 sprites/rts.png 8bpp 51 1463 15 9 -7 -5 normal
     304 sprites/rts.png 8bpp 101 1463 13 12 -6 -11 normal
     305 sprites/rts.png 8bpp 151 1463 13 12 -6 -11 normal
-    306 sprites/rts.png 8bpp 201 1463 13 12 -6 -11 normal
-    307 sprites/rts.png 8bpp 251 1463 13 12 -6 -11 normal
-    308 sprites/rts.png 8bpp 301 1463 13 12 -6 -11 normal
-    309 sprites/rts.png 8bpp 1 1497 13 12 -6 -11 normal
-    310 sprites/rts.png 8bpp 51 1497 13 12 -6 -11 normal
-    311 sprites/rts.png 8bpp 101 1497 13 12 -6 -11 normal
-    312 sprites/rts.png 8bpp 151 1497 13 12 -6 -11 normal
-    313 sprites/rts.png 8bpp 201 1497 13 12 -6 -11 normal
-    314 sprites/rts.png 8bpp 251 1497 13 12 -6 -11 normal
-    315 sprites/rts.png 8bpp 301 1497 13 12 -6 -11 normal
-    316 sprites/rts.png 8bpp 1 1531 13 12 -6 -11 normal
-    317 sprites/rts.png 8bpp 51 1531 13 12 -6 -11 normal
+    306 sprites/rts.png 8bpp 201 1463 15 9 -7 -5 normal
+    307 sprites/rts.png 8bpp 251 1463 5 3 -2 -1 normal
+    308 sprites/rts.png 8bpp 301 1463 7 4 -3 -2 normal
+    309 sprites/rts.png 8bpp 1 1497 6 3 -3 -1 normal
+    310 sprites/rts.png 8bpp 51 1497 3 3 -1 -7 normal
+    311 sprites/rts.png 8bpp 101 1497 5 4 -2 -7 normal
+    312 sprites/rts.png 8bpp 151 1497 3 2 -1 -2 normal
+    313 sprites/rts.png 8bpp 201 1497 4 3 -2 -3 normal
+    314 sprites/rts.png 8bpp 251 1497 4 3 -2 -3 normal
+    315 sprites/rts.png 8bpp 301 1497 3 3 -1 -7 normal
+    316 sprites/rts.png 8bpp 1 1531 3 3 -1 -7 normal
+    317 sprites/rts.png 8bpp 51 1531 7 4 -3 -4 normal
     318 sprites/rts.png 8bpp 101 1531 13 12 -6 -11 normal
     319 sprites/rts.png 8bpp 151 1531 13 12 -6 -11 normal
     320 sprites/rts.png 8bpp 201 1531 13 12 -6 -11 normal
@@ -335,8 +335,8 @@
     331 sprites/rts.png 8bpp 51 1599 13 12 -6 -11 normal
     332 sprites/rts.png 8bpp 101 1599 13 12 -6 -11 normal
     333 sprites/rts.png 8bpp 151 1599 13 12 -6 -11 normal
-    334 sprites/rts.png 8bpp 201 1599 13 12 -6 -11 normal
-    335 sprites/rts.png 8bpp 251 1599 13 12 -6 -11 normal
+    334 sprites/rts.png 8bpp 201 1599 9 5 -4 -2 normal
+    335 sprites/rts.png 8bpp 251 1599 7 3 -3 -2 normal
     336 sprites/rts.png 8bpp 301 1599 13 12 -6 -11 normal
     337 sprites/rts.png 8bpp 1 1633 13 12 -6 -11 normal
     338 sprites/rts.png 8bpp 51 1633 13 12 -6 -11 normal
@@ -427,122 +427,191 @@
     423 sprites/rts.png 8bpp 101 2041 13 12 -6 -11 normal
     424 sprites/rts.png 8bpp 151 2041 13 12 -6 -11 normal
     425 sprites/rts.png 8bpp 201 2041 13 12 -6 -11 normal
-    426 sprites/rts.png 8bpp 251 2041 15 9 -7 -5 normal
+    426 sprites/rts.png 8bpp 251 2041 13 12 -6 -11 normal
     427 sprites/rts.png 8bpp 301 2041 13 12 -6 -11 normal
     428 sprites/rts.png 8bpp 1 2075 13 12 -6 -11 normal
-    429 sprites/rts.png 8bpp 51 2075 15 9 -7 -5 normal
+    429 sprites/rts.png 8bpp 51 2075 13 12 -6 -11 normal
     430 sprites/rts.png 8bpp 101 2075 13 12 -6 -11 normal
     431 sprites/rts.png 8bpp 151 2075 13 12 -6 -11 normal
-    432 sprites/rts.png 8bpp 201 2075 15 9 -7 -5 normal
+    432 sprites/rts.png 8bpp 201 2075 13 12 -6 -11 normal
     433 sprites/rts.png 8bpp 251 2075 13 12 -6 -11 normal
     434 sprites/rts.png 8bpp 301 2075 13 12 -6 -11 normal
-    435 sprites/rts.png 8bpp 1 2109 15 9 -7 -5 normal
+    435 sprites/rts.png 8bpp 1 2109 13 12 -6 -11 normal
     436 sprites/rts.png 8bpp 51 2109 13 12 -6 -11 normal
     437 sprites/rts.png 8bpp 101 2109 13 12 -6 -11 normal
-    438 sprites/rts.png 8bpp 151 2109 15 9 -7 -5 normal
+    438 sprites/rts.png 8bpp 151 2109 13 12 -6 -11 normal
     439 sprites/rts.png 8bpp 201 2109 13 12 -6 -11 normal
     440 sprites/rts.png 8bpp 251 2109 13 12 -6 -11 normal
-    441 sprites/rts.png 8bpp 301 2109 15 9 -7 -5 normal
+    441 sprites/rts.png 8bpp 301 2109 13 12 -6 -11 normal
     442 sprites/rts.png 8bpp 1 2143 13 12 -6 -11 normal
     443 sprites/rts.png 8bpp 51 2143 13 12 -6 -11 normal
-    444 sprites/rts.png 8bpp 101 2143 15 9 -7 -5 normal
+    444 sprites/rts.png 8bpp 101 2143 13 12 -6 -11 normal
     445 sprites/rts.png 8bpp 151 2143 13 12 -6 -11 normal
     446 sprites/rts.png 8bpp 201 2143 13 12 -6 -11 normal
-    447 sprites/rts.png 8bpp 251 2143 15 9 -7 -5 normal
+    447 sprites/rts.png 8bpp 251 2143 13 12 -6 -11 normal
     448 sprites/rts.png 8bpp 301 2143 13 12 -6 -11 normal
     449 sprites/rts.png 8bpp 1 2177 13 12 -6 -11 normal
-    450 sprites/rts.png 8bpp 51 2177 15 9 -7 -5 normal
+    450 sprites/rts.png 8bpp 51 2177 13 12 -6 -11 normal
     451 sprites/rts.png 8bpp 101 2177 13 12 -6 -11 normal
     452 sprites/rts.png 8bpp 151 2177 13 12 -6 -11 normal
-    453 sprites/rts.png 8bpp 201 2177 15 9 -7 -5 normal
+    453 sprites/rts.png 8bpp 201 2177 13 12 -6 -11 normal
     454 sprites/rts.png 8bpp 251 2177 13 12 -6 -11 normal
     455 sprites/rts.png 8bpp 301 2177 13 12 -6 -11 normal
-    456 sprites/rts.png 8bpp 1 2211 15 9 -7 -5 normal
+    456 sprites/rts.png 8bpp 1 2211 13 12 -6 -11 normal
     457 sprites/rts.png 8bpp 51 2211 13 12 -6 -11 normal
     458 sprites/rts.png 8bpp 101 2211 13 12 -6 -11 normal
-    459 sprites/rts.png 8bpp 151 2211 15 9 -7 -5 normal
+    459 sprites/rts.png 8bpp 151 2211 13 12 -6 -11 normal
     460 sprites/rts.png 8bpp 201 2211 13 12 -6 -11 normal
     461 sprites/rts.png 8bpp 251 2211 13 12 -6 -11 normal
-    462 sprites/rts.png 8bpp 301 2211 15 9 -7 -5 normal
+    462 sprites/rts.png 8bpp 301 2211 13 12 -6 -11 normal
     463 sprites/rts.png 8bpp 1 2245 13 12 -6 -11 normal
     464 sprites/rts.png 8bpp 51 2245 13 12 -6 -11 normal
-    465 sprites/rts.png 8bpp 101 2245 15 9 -7 -5 normal
+    465 sprites/rts.png 8bpp 101 2245 13 12 -6 -11 normal
     466 sprites/rts.png 8bpp 151 2245 13 12 -6 -11 normal
     467 sprites/rts.png 8bpp 201 2245 13 12 -6 -11 normal
-    468 sprites/rts.png 8bpp 251 2245 15 9 -7 -5 normal
+    468 sprites/rts.png 8bpp 251 2245 13 12 -6 -11 normal
     469 sprites/rts.png 8bpp 301 2245 13 12 -6 -11 normal
     470 sprites/rts.png 8bpp 1 2279 13 12 -6 -11 normal
-    471 sprites/rts.png 8bpp 51 2279 15 9 -7 -5 normal
-    472 sprites/rts.png 8bpp 101 2279 22 21 -11 -12 normal
-    473 sprites/rts.png 8bpp 151 2279 40 23 -20 -13 normal
-    474 sprites/rts.png 8bpp 201 2279 36 16 -18 -10 normal
-    475 sprites/rts.png 8bpp 251 2279 40 23 -20 -13 normal
-    476 sprites/rts.png 8bpp 301 2279 22 22 -11 -13 normal
-    477 sprites/rts.png 8bpp 1 2313 40 23 -20 -13 normal
-    478 sprites/rts.png 8bpp 51 2313 36 16 -18 -10 normal
-    479 sprites/rts.png 8bpp 101 2313 40 23 -20 -13 normal
-    480 sprites/rts.png 8bpp 151 2313 16 16 -8 -10 normal
-    481 sprites/rts.png 8bpp 201 2313 28 17 -14 -10 normal
-    482 sprites/rts.png 8bpp 251 2313 26 12 -13 -8 normal
-    483 sprites/rts.png 8bpp 301 2313 28 17 -14 -10 normal
-    484 sprites/rts.png 8bpp 1 2347 16 17 -8 -11 normal
-    485 sprites/rts.png 8bpp 51 2347 28 17 -14 -10 normal
-    486 sprites/rts.png 8bpp 101 2347 26 12 -13 -8 normal
-    487 sprites/rts.png 8bpp 151 2347 28 17 -14 -10 normal
-    488 sprites/rts.png 8bpp 201 2347 20 20 -10 -12 normal
-    489 sprites/rts.png 8bpp 251 2347 35 21 -18 -12 normal
-    490 sprites/rts.png 8bpp 301 2347 34 15 -17 -10 normal
-    491 sprites/rts.png 8bpp 1 2381 35 22 -18 -14 normal
-    492 sprites/rts.png 8bpp 51 2381 20 22 -10 -14 normal
-    493 sprites/rts.png 8bpp 101 2381 35 22 -17 -14 normal
-    494 sprites/rts.png 8bpp 151 2381 34 15 -17 -10 normal
-    495 sprites/rts.png 8bpp 201 2381 35 21 -17 -12 normal
-    496 sprites/rts.png 8bpp 251 2381 14 19 -7 -20 normal
-    497 sprites/rts.png 8bpp 301 2381 29 16 -10 -16 normal
-    498 sprites/rts.png 8bpp 1 2415 32 9 -8 -10 normal
-    499 sprites/rts.png 8bpp 51 2415 29 15 -10 -11 normal
-    500 sprites/rts.png 8bpp 101 2415 14 19 -7 -11 normal
-    501 sprites/rts.png 8bpp 151 2415 29 15 -19 -11 normal
-    502 sprites/rts.png 8bpp 201 2415 32 9 -24 -10 normal
-    503 sprites/rts.png 8bpp 251 2415 29 16 -19 -16 normal
-    504 sprites/rts.png 8bpp 301 2415 8 11 -4 -14 normal
-    505 sprites/rts.png 8bpp 1 2449 17 10 -6 -12 normal
-    506 sprites/rts.png 8bpp 51 2449 20 6 -5 -9 normal
-    507 sprites/rts.png 8bpp 101 2449 17 10 -6 -10 normal
-    508 sprites/rts.png 8bpp 151 2449 8 10 -4 -9 normal
-    509 sprites/rts.png 8bpp 201 2449 17 10 -11 -10 normal
-    510 sprites/rts.png 8bpp 251 2449 20 6 -15 -9 normal
-    511 sprites/rts.png 8bpp 301 2449 17 10 -11 -12 normal
-    512 sprites/rts.png 8bpp 1 2483 8 10 -4 -13 normal
-    513 sprites/rts.png 8bpp 51 2483 13 8 -4 -12 normal
-    514 sprites/rts.png 8bpp 101 2483 17 6 -5 -10 normal
-    515 sprites/rts.png 8bpp 151 2483 13 7 -4 -9 normal
-    516 sprites/rts.png 8bpp 201 2483 8 9 -4 -10 normal
-    517 sprites/rts.png 8bpp 251 2483 13 7 -9 -9 normal
-    518 sprites/rts.png 8bpp 301 2483 17 6 -12 -10 normal
-    519 sprites/rts.png 8bpp 1 2517 13 8 -9 -12 normal
-    520 sprites/rts.png 8bpp 51 2517 30 24 -19 -15 normal
-    521 sprites/rts.png 8bpp 101 2517 40 29 -20 -19 normal
-    522 sprites/rts.png 8bpp 151 2517 37 21 -18 -15 normal
-    523 sprites/rts.png 8bpp 201 2517 44 23 -20 -13 normal
-    524 sprites/rts.png 8bpp 251 2517 30 22 -11 -13 normal
-    525 sprites/rts.png 8bpp 301 2517 40 23 -20 -13 normal
-    526 sprites/rts.png 8bpp 1 2551 37 17 -19 -11 normal
-    527 sprites/rts.png 8bpp 51 2551 44 23 -24 -13 normal
-    528 sprites/rts.png 8bpp 101 2551 19 17 -11 -11 normal
-    529 sprites/rts.png 8bpp 151 2551 28 20 -14 -13 normal
-    530 sprites/rts.png 8bpp 201 2551 26 15 -13 -11 normal
-    531 sprites/rts.png 8bpp 251 2551 29 17 -14 -10 normal
-    532 sprites/rts.png 8bpp 301 2551 19 17 -8 -11 normal
-    533 sprites/rts.png 8bpp 1 2585 28 17 -14 -10 normal
-    534 sprites/rts.png 8bpp 51 2585 26 13 -13 -9 normal
-    535 sprites/rts.png 8bpp 101 2585 29 17 -15 -10 normal
-    536 sprites/rts.png 8bpp 151 2585 20 22 -10 -14 normal
-    537 sprites/rts.png 8bpp 201 2585 35 24 -18 -15 normal
-    538 sprites/rts.png 8bpp 251 2585 34 16 -17 -11 normal
-    539 sprites/rts.png 8bpp 301 2585 36 22 -18 -14 normal
-    540 sprites/rts.png 8bpp 1 2619 20 22 -10 -14 normal
-    541 sprites/rts.png 8bpp 51 2619 35 22 -17 -14 normal
-    542 sprites/rts.png 8bpp 101 2619 34 15 -17 -10 normal
-    543 sprites/rts.png 8bpp 151 2619 36 21 -18 -12 normal
-    544 sprites/rts.png 8bpp 201 2619 43 22 -21 -11 normal
+    471 sprites/rts.png 8bpp 51 2279 13 12 -6 -11 normal
+    472 sprites/rts.png 8bpp 101 2279 13 12 -6 -11 normal
+    473 sprites/rts.png 8bpp 151 2279 13 12 -6 -11 normal
+    474 sprites/rts.png 8bpp 201 2279 13 12 -6 -11 normal
+    475 sprites/rts.png 8bpp 251 2279 13 12 -6 -11 normal
+    476 sprites/rts.png 8bpp 301 2279 13 12 -6 -11 normal
+    477 sprites/rts.png 8bpp 1 2313 13 12 -6 -11 normal
+    478 sprites/rts.png 8bpp 51 2313 13 12 -6 -11 normal
+    479 sprites/rts.png 8bpp 101 2313 13 12 -6 -11 normal
+    480 sprites/rts.png 8bpp 151 2313 13 12 -6 -11 normal
+    481 sprites/rts.png 8bpp 201 2313 13 12 -6 -11 normal
+    482 sprites/rts.png 8bpp 251 2313 15 9 -7 -5 normal
+    483 sprites/rts.png 8bpp 301 2313 13 12 -6 -11 normal
+    484 sprites/rts.png 8bpp 1 2347 13 12 -6 -11 normal
+    485 sprites/rts.png 8bpp 51 2347 15 9 -7 -5 normal
+    486 sprites/rts.png 8bpp 101 2347 13 12 -6 -11 normal
+    487 sprites/rts.png 8bpp 151 2347 13 12 -6 -11 normal
+    488 sprites/rts.png 8bpp 201 2347 15 9 -7 -5 normal
+    489 sprites/rts.png 8bpp 251 2347 13 12 -6 -11 normal
+    490 sprites/rts.png 8bpp 301 2347 13 12 -6 -11 normal
+    491 sprites/rts.png 8bpp 1 2381 15 9 -7 -5 normal
+    492 sprites/rts.png 8bpp 51 2381 13 12 -6 -11 normal
+    493 sprites/rts.png 8bpp 101 2381 13 12 -6 -11 normal
+    494 sprites/rts.png 8bpp 151 2381 15 9 -7 -5 normal
+    495 sprites/rts.png 8bpp 201 2381 13 12 -6 -11 normal
+    496 sprites/rts.png 8bpp 251 2381 13 12 -6 -11 normal
+    497 sprites/rts.png 8bpp 301 2381 15 9 -7 -5 normal
+    498 sprites/rts.png 8bpp 1 2415 13 12 -6 -11 normal
+    499 sprites/rts.png 8bpp 51 2415 13 12 -6 -11 normal
+    500 sprites/rts.png 8bpp 101 2415 15 9 -7 -5 normal
+    501 sprites/rts.png 8bpp 151 2415 13 12 -6 -11 normal
+    502 sprites/rts.png 8bpp 201 2415 13 12 -6 -11 normal
+    503 sprites/rts.png 8bpp 251 2415 15 9 -7 -5 normal
+    504 sprites/rts.png 8bpp 301 2415 13 12 -6 -11 normal
+    505 sprites/rts.png 8bpp 1 2449 13 12 -6 -11 normal
+    506 sprites/rts.png 8bpp 51 2449 15 9 -7 -5 normal
+    507 sprites/rts.png 8bpp 101 2449 13 12 -6 -11 normal
+    508 sprites/rts.png 8bpp 151 2449 13 12 -6 -11 normal
+    509 sprites/rts.png 8bpp 201 2449 15 9 -7 -5 normal
+    510 sprites/rts.png 8bpp 251 2449 13 12 -6 -11 normal
+    511 sprites/rts.png 8bpp 301 2449 13 12 -6 -11 normal
+    512 sprites/rts.png 8bpp 1 2483 15 9 -7 -5 normal
+    513 sprites/rts.png 8bpp 51 2483 13 12 -6 -11 normal
+    514 sprites/rts.png 8bpp 101 2483 13 12 -6 -11 normal
+    515 sprites/rts.png 8bpp 151 2483 15 9 -7 -5 normal
+    516 sprites/rts.png 8bpp 201 2483 13 12 -6 -11 normal
+    517 sprites/rts.png 8bpp 251 2483 13 12 -6 -11 normal
+    518 sprites/rts.png 8bpp 301 2483 15 9 -7 -5 normal
+    519 sprites/rts.png 8bpp 1 2517 13 12 -6 -11 normal
+    520 sprites/rts.png 8bpp 51 2517 13 12 -6 -11 normal
+    521 sprites/rts.png 8bpp 101 2517 15 9 -7 -5 normal
+    522 sprites/rts.png 8bpp 151 2517 13 12 -6 -11 normal
+    523 sprites/rts.png 8bpp 201 2517 13 12 -6 -11 normal
+    524 sprites/rts.png 8bpp 251 2517 15 9 -7 -5 normal
+    525 sprites/rts.png 8bpp 301 2517 13 12 -6 -11 normal
+    526 sprites/rts.png 8bpp 1 2551 13 12 -6 -11 normal
+    527 sprites/rts.png 8bpp 51 2551 15 9 -7 -5 normal
+    528 sprites/rts.png 8bpp 101 2551 22 21 -11 -12 normal
+    529 sprites/rts.png 8bpp 151 2551 40 23 -20 -13 normal
+    530 sprites/rts.png 8bpp 201 2551 36 16 -18 -10 normal
+    531 sprites/rts.png 8bpp 251 2551 40 23 -20 -13 normal
+    532 sprites/rts.png 8bpp 301 2551 22 22 -11 -13 normal
+    533 sprites/rts.png 8bpp 1 2585 40 23 -20 -13 normal
+    534 sprites/rts.png 8bpp 51 2585 36 16 -18 -10 normal
+    535 sprites/rts.png 8bpp 101 2585 40 23 -20 -13 normal
+    536 sprites/rts.png 8bpp 151 2585 16 16 -8 -10 normal
+    537 sprites/rts.png 8bpp 201 2585 28 17 -14 -10 normal
+    538 sprites/rts.png 8bpp 251 2585 26 12 -13 -8 normal
+    539 sprites/rts.png 8bpp 301 2585 28 17 -14 -10 normal
+    540 sprites/rts.png 8bpp 1 2619 16 17 -8 -11 normal
+    541 sprites/rts.png 8bpp 51 2619 28 17 -14 -10 normal
+    542 sprites/rts.png 8bpp 101 2619 26 12 -13 -8 normal
+    543 sprites/rts.png 8bpp 151 2619 28 17 -14 -10 normal
+    544 sprites/rts.png 8bpp 201 2619 20 20 -10 -12 normal
+    545 sprites/rts.png 8bpp 251 2619 35 21 -18 -12 normal
+    546 sprites/rts.png 8bpp 301 2619 34 15 -17 -10 normal
+    547 sprites/rts.png 8bpp 1 2653 35 22 -18 -14 normal
+    548 sprites/rts.png 8bpp 51 2653 20 22 -10 -14 normal
+    549 sprites/rts.png 8bpp 101 2653 35 22 -17 -14 normal
+    550 sprites/rts.png 8bpp 151 2653 34 15 -17 -10 normal
+    551 sprites/rts.png 8bpp 201 2653 35 21 -17 -12 normal
+    552 sprites/rts.png 8bpp 251 2653 14 19 -7 -20 normal
+    553 sprites/rts.png 8bpp 301 2653 29 16 -10 -16 normal
+    554 sprites/rts.png 8bpp 1 2687 32 9 -8 -10 normal
+    555 sprites/rts.png 8bpp 51 2687 29 15 -10 -11 normal
+    556 sprites/rts.png 8bpp 101 2687 14 19 -7 -11 normal
+    557 sprites/rts.png 8bpp 151 2687 29 15 -19 -11 normal
+    558 sprites/rts.png 8bpp 201 2687 32 9 -24 -10 normal
+    559 sprites/rts.png 8bpp 251 2687 29 16 -19 -16 normal
+    560 sprites/rts.png 8bpp 301 2687 8 11 -4 -14 normal
+    561 sprites/rts.png 8bpp 1 2721 17 10 -6 -12 normal
+    562 sprites/rts.png 8bpp 51 2721 20 6 -5 -9 normal
+    563 sprites/rts.png 8bpp 101 2721 17 10 -6 -10 normal
+    564 sprites/rts.png 8bpp 151 2721 8 10 -4 -9 normal
+    565 sprites/rts.png 8bpp 201 2721 17 10 -11 -10 normal
+    566 sprites/rts.png 8bpp 251 2721 20 6 -15 -9 normal
+    567 sprites/rts.png 8bpp 301 2721 17 10 -11 -12 normal
+    568 sprites/rts.png 8bpp 1 2755 8 10 -4 -13 normal
+    569 sprites/rts.png 8bpp 51 2755 13 8 -4 -12 normal
+    570 sprites/rts.png 8bpp 101 2755 17 6 -5 -10 normal
+    571 sprites/rts.png 8bpp 151 2755 13 7 -4 -9 normal
+    572 sprites/rts.png 8bpp 201 2755 8 9 -4 -10 normal
+    573 sprites/rts.png 8bpp 251 2755 13 7 -9 -9 normal
+    574 sprites/rts.png 8bpp 301 2755 17 6 -12 -10 normal
+    575 sprites/rts.png 8bpp 1 2789 13 8 -9 -12 normal
+    576 sprites/rts.png 8bpp 51 2789 30 24 -19 -15 normal
+    577 sprites/rts.png 8bpp 101 2789 40 29 -20 -19 normal
+    578 sprites/rts.png 8bpp 151 2789 37 21 -18 -15 normal
+    579 sprites/rts.png 8bpp 201 2789 44 23 -20 -13 normal
+    580 sprites/rts.png 8bpp 251 2789 30 22 -11 -13 normal
+    581 sprites/rts.png 8bpp 301 2789 40 23 -20 -13 normal
+    582 sprites/rts.png 8bpp 1 2823 37 17 -19 -11 normal
+    583 sprites/rts.png 8bpp 51 2823 44 23 -24 -13 normal
+    584 sprites/rts.png 8bpp 101 2823 19 17 -11 -11 normal
+    585 sprites/rts.png 8bpp 151 2823 28 20 -14 -13 normal
+    586 sprites/rts.png 8bpp 201 2823 26 15 -13 -11 normal
+    587 sprites/rts.png 8bpp 251 2823 29 17 -14 -10 normal
+    588 sprites/rts.png 8bpp 301 2823 19 17 -8 -11 normal
+    589 sprites/rts.png 8bpp 1 2857 28 17 -14 -10 normal
+    590 sprites/rts.png 8bpp 51 2857 26 13 -13 -9 normal
+    591 sprites/rts.png 8bpp 101 2857 29 17 -15 -10 normal
+    592 sprites/rts.png 8bpp 151 2857 20 22 -10 -14 normal
+    593 sprites/rts.png 8bpp 201 2857 35 24 -18 -15 normal
+    594 sprites/rts.png 8bpp 251 2857 34 16 -17 -11 normal
+    595 sprites/rts.png 8bpp 301 2857 36 22 -18 -14 normal
+    596 sprites/rts.png 8bpp 1 2891 20 22 -10 -14 normal
+    597 sprites/rts.png 8bpp 51 2891 35 22 -17 -14 normal
+    598 sprites/rts.png 8bpp 101 2891 34 15 -17 -10 normal
+    599 sprites/rts.png 8bpp 151 2891 36 21 -18 -12 normal
+    600 sprites/rts.png 8bpp 201 2891 43 22 -21 -11 normal
+    601 sprites/rts.png 8bpp 251 2891 20 32 -1 -31 normal
+    602 sprites/rts.png 8bpp 1 2925 120 60 -60 2 normal
+    603 sprites/rts.png 8bpp 131 2925 120 64 -60 -2 normal
+    604 sprites/rts.png 8bpp 261 2925 120 66 -60 -4 normal
+    605 sprites/rts.png 8bpp 1 3017 120 60 -60 2 normal
+    606 sprites/rts.png 8bpp 131 3017 120 68 -60 -6 normal
+    607 sprites/rts.png 8bpp 261 3017 120 79 -60 -17 normal
+    608 sprites/rts.png 8bpp 1 3109 58 30 -29 1 normal
+    609 sprites/rts.png 8bpp 131 3109 58 32 -29 -1 normal
+    610 sprites/rts.png 8bpp 261 3109 58 33 -29 -2 normal
+    611 sprites/rts.png 8bpp 1 3201 58 30 -29 1 normal
+    612 sprites/rts.png 8bpp 131 3201 58 31 -29 0 normal
+    613 sprites/rts.png 8bpp 261 3201 58 34 -29 -3 normal

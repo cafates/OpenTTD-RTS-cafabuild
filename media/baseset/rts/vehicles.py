@@ -95,15 +95,19 @@ def burnt(faces):
     return [(dark.get(m, m), face) for m, face in faces]
 
 
-def render(faces, direction, ramps):
-    """Draw the faces. ramps: material -> palette indices from dark to light."""
+def render(faces, direction, ramps, size=(SIZE_X, SIZE_Y), origin=(ORIGIN_X, ORIGIN_Y)):
+    """
+    Draw the faces. ramps: material -> palette indices from dark to light.
+    size: canvas in pixels. origin: pixel of the ground point.
+    """
     fx, fy = FORWARD[direction]
     rx, ry = -fy, fx            # right of the forward direction, seen from above with y to the right of x
-    w, h = SIZE_X * SUPER, SIZE_Y * SUPER
+    size_x, size_y = size
+    w, h = size_x * SUPER, size_y * SUPER
     depth = np.full((h, w), -1e9)
     colour = np.zeros((h, w), dtype=np.uint8)
-    xs = (np.arange(w) + 0.5) / SUPER - ORIGIN_X
-    ys = (np.arange(h) + 0.5) / SUPER - ORIGIN_Y
+    xs = (np.arange(w) + 0.5) / SUPER - origin[0]
+    ys = (np.arange(h) + 0.5) / SUPER - origin[1]
     gx, gy = np.meshgrid(xs, ys)
 
     for material, face in faces:
@@ -135,9 +139,9 @@ def render(faces, direction, ramps):
         colour[nearer] = index
 
     # One pixel from SUPER x SUPER subpixels: the most common colour.
-    img = [[0] * SIZE_X for _ in range(SIZE_Y)]
-    for y in range(SIZE_Y):
-        for x in range(SIZE_X):
+    img = [[0] * size_x for _ in range(size_y)]
+    for y in range(size_y):
+        for x in range(size_x):
             cell = colour[y * SUPER:(y + 1) * SUPER, x * SUPER:(x + 1) * SUPER].ravel()
             solid = cell[cell != 0]
             if len(solid) * 100 >= len(cell) * 38:
@@ -145,12 +149,12 @@ def render(faces, direction, ramps):
     return img
 
 
-def crop(img):
+def crop(img, origin=(ORIGIN_X, ORIGIN_Y)):
     """Cut off the empty border. Returns (rows, xrel, yrel)."""
     ys = [y for y, row in enumerate(img) if any(row)]
     xs = [x for x in range(len(img[0])) if any(row[x] for row in img)]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    return [row[x0:x1 + 1] for row in img[y0:y1 + 1]], x0 - ORIGIN_X, y0 - ORIGIN_Y
+    return [row[x0:x1 + 1] for row in img[y0:y1 + 1]], x0 - origin[0], y0 - origin[1]
 
 
 def draw_vehicles(nearest):

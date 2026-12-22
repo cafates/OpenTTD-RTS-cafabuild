@@ -6354,3 +6354,71 @@ STR_ERROR_RTS_NO_ROOM                                           :для этог
 STR_ERROR_RTS_CARRIER_FULL                                      :внутри уже есть отряд, или он туда идёт
 STR_ERROR_RTS_CAN_T_UNLOAD                                      :Не удалось высадить отряд...
 STR_ERROR_RTS_CARRIER_EMPTY                                     :внутри никого нет
+
+# OpenTTD RTS: military buildings and towns
+STR_RTS_BUILDING                                                :Военная постройка
+STR_RTS_BUILDING_BARRACKS                                       :Казарма
+STR_RTS_BUILDING_WORKSHOP                                       :Мастерская
+STR_RTS_BUILDING_DEPOT                                          :Склад
+STR_RTS_BUILDING_PILLBOX                                        :ДОТ
+STR_RTS_BUILDING_BARRACKS_INFO                                  :Обучает пехоту
+STR_RTS_BUILDING_WORKSHOP_INFO                                  :Собирает технику и чинит ту, что рядом
+STR_RTS_BUILDING_DEPOT_INFO                                     :Лечит и пополняет отряды рядом
+STR_RTS_BUILDING_PILLBOX_INFO                                   :Внутрь помещается отряд: лучшее укрытие
+STR_RTS_HIRE_RIFLES                                             :Стрелки
+STR_RTS_HIRE_SMGS                                               :Автоматчики
+STR_RTS_HIRE_MGS                                                :Пулемётчики
+STR_RTS_HIRE_LAUNCHERS                                          :Гранатомётчики
+STR_RTS_HIRE_ENGINEERS                                          :Инженеры
+STR_RTS_HIRE_TANK                                               :Танк
+STR_RTS_HIRE_CAR                                                :Броневик
+STR_RTS_HIRE_APC                                                :БТР
+STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} с
+STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Нанять. Деньги списываются сразу, а отряд выходит отсюда, когда будет готов
+STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}
+STR_RTS_PLACE_BUILDING_CAPTION                                  :{WHITE}{STRING}
+STR_RTS_PLACE_LOCATION_TOOLTIP                                  :{BLACK}Показать это место в главном окне
+STR_RTS_PLACE_OWNER                                             :{BLACK}Владелец: {GOLD}{COMPANY}
+STR_RTS_PLACE_NEUTRAL                                           :{BLACK}Город пока ничей
+STR_RTS_PLACE_MILITIA                                           :{BLACK}Ополченцы: {GOLD}{COMMA}
+STR_RTS_PLACE_INCOME                                            :{BLACK}Доход в минуту: {GOLD}{CURRENCY_LONG}
+STR_RTS_PLACE_CAPTURE                                           :{RED}Захват, {COMPANY}: {NUM}%
+STR_RTS_PLACE_CONDITION                                         :{BLACK}Прочность: {GOLD}{NUM}%
+STR_RTS_PLACE_CONSTRUCTION                                      :{BLACK}Строится: {GOLD}{NUM}%
+STR_RTS_PLACE_TOWN                                              :{BLACK}Город: {GOLD}{TOWN}
+STR_RTS_PLACE_GARRISON                                          :{BLACK}Солдат внутри: {GOLD}{COMMA}
+STR_RTS_PLACE_QUEUE_EMPTY                                       :{BLACK}Очередь пуста
+STR_RTS_PLACE_QUEUE_FIRST                                       :{BLACK}{STRING}: {NUM}%
+STR_RTS_PLACE_QUEUE_LINE                                        :{BLACK}{STRING}
+STR_RTS_PLACE_QUEUE_TOOLTIP                                     :{BLACK}Очередь найма. Нажмите на строку, чтобы отменить заказ и вернуть деньги
+STR_RTS_PLACE_CLAIM                                             :{BLACK}Начать отсюда
+STR_RTS_PLACE_CLAIM_TOOLTIP                                     :{BLACK}Сделать этот город своим первым. Здесь появятся инженеры и отряд стрелков
+STR_RTS_PLACE_RALLY                                             :{BLACK}Точка сбора
+STR_RTS_PLACE_RALLY_TOOLTIP                                     :{BLACK}Указать, куда идут новые отряды. Ctrl+щелчок: пусть ждут у входа
+STR_RTS_PLACE_LEAVE                                             :{BLACK}Выйти (U)
+STR_RTS_PLACE_LEAVE_TOOLTIP                                     :{BLACK}Отряд выходит наружу
+STR_RTS_BUILD_CAPTION                                           :{WHITE}Инженеры
+STR_RTS_BUILD_BUTTON                                            :{STRING}: {CURRENCY_LONG}
+STR_RTS_BUILD_BARRACKS_TOOLTIP                                  :{BLACK}Обучает пехоту. Строится только у своего города и достаётся тому, кто город захватит
+STR_RTS_BUILD_WORKSHOP_TOOLTIP                                  :{BLACK}Собирает технику и чинит ту, что рядом. Строится только у своего города и достаётся тому, кто город захватит
+STR_RTS_BUILD_DEPOT_TOOLTIP                                     :{BLACK}Лечит отряды рядом и за деньги присылает им новых солдат. Строится где угодно
+STR_RTS_BUILD_PILLBOX_TOOLTIP                                   :{BLACK}Внутрь помещается один отряд и стреляет из лучшего укрытия. Строится где угодно
+STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Здесь нельзя построить...
+STR_ERROR_RTS_NOT_ENGINEERS                                     :это умеют только инженеры
+STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :такое строится только рядом со своим городом
+STR_ERROR_RTS_ENEMY_TOO_CLOSE                                   :враг слишком близко
+STR_ERROR_RTS_CAN_T_WORK                                        :Инженеры не могут здесь работать...
+STR_ERROR_RTS_NOTHING_TO_REPAIR                                 :чинить нечего
+STR_ERROR_RTS_NOT_FINISHED                                      :постройка ещё не готова
+STR_ERROR_RTS_CAN_T_HIRE                                        :Не удалось нанять...
+STR_ERROR_RTS_QUEUE_FULL                                        :очередь заполнена
+STR_ERROR_RTS_CAN_T_CANCEL                                      :Не удалось отменить заказ...
+STR_ERROR_RTS_CAN_T_SET_RALLY                                   :Не удалось указать точку сбора...
+STR_ERROR_RTS_CAN_T_CLAIM                                       :Не удалось выбрать этот город...
+STR_ERROR_RTS_HAS_TOWN                                          :у вас уже есть город
+STR_ERROR_RTS_TOWN_TAKEN                                        :его уже держат или захватывают
+STR_NEWS_RTS_CHOOSE_TOWN                                        :{BLACK}Выберите первый город: нажмите на флаг в его центре
+STR_NEWS_RTS_TOWN_ATTACKED                                      :{BIG_FONT}{BLACK}{TOWN}: город атакован!{}Его захватывает {COMPANY}
+STR_NEWS_RTS_TOWN_CAPTURED                                      :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!
+STR_NEWS_RTS_TOWN_CAPTURED_FROM                                 :{BIG_FONT}{BLACK}{COMPANY} захватывает город {TOWN}!{}Раньше им владела компания {COMPANY}
+STR_NEWS_RTS_BUILDING_DESTROYED                                 :{BIG_FONT}{BLACK}Постройка уничтожена!{}{STRING}

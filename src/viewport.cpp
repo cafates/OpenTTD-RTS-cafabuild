@@ -88,6 +88,7 @@
 #include "viewport_sprite_sorter.h"
 #include "bridge_map.h"
 #include "command_func.h"
+#include "company_base.h"
 #include "network/network_func.h"
 #include "framerate_type.h"
 #include "viewport_cmd.h"
@@ -101,6 +102,7 @@
 #include "table/string_colours.h"
 
 #include "rts/rts_gui.h"
+#include "rts/rts_town.h"
 
 #include "safeguards.h"
 
@@ -1408,7 +1410,15 @@ static void ViewportAddTownStrings(DrawPixelInfo *dpi, const std::vector<const T
 	}
 
 	for (const Town *t : towns) {
-		std::string *str = ViewportAddString(dpi, &t->cache.sign, flags, Colours::Invalid);
+		/* OpenTTD RTS: the name of a town has the colour of the company that holds it. */
+		ViewportStringFlags town_flags = flags;
+		Colours town_colour = Colours::Invalid;
+		if (Owner owner = RtsGetTownOwner(t->index); Company::IsValidID(owner)) {
+			town_flags.Set(IsTransparencySet(TransparencyOption::Signs) ? ViewportStringFlag::TransparentRect : ViewportStringFlag::ColourRect);
+			town_flags.Reset(ViewportStringFlag::Shadow);
+			town_colour = _company_colours[owner];
+		}
+		std::string *str = ViewportAddString(dpi, &t->cache.sign, town_flags, town_colour);
 		if (str == nullptr) continue;
 
 		if (t->larger_town) {

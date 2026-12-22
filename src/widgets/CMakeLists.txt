@@ -42,6 +42,7 @@ add_files(
     picker_widget.h
     rail_widget.h
     road_widget.h
+    rts_widget.h
     screenshot_widget.h
     script_widget.h
     settings_widget.h

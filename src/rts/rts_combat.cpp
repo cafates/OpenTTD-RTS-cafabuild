@@ -52,6 +52,7 @@
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../timer/timer_game_tick.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
@@ -72,6 +73,7 @@ static const RtsWeaponInfo _rts_weapons[] = {
 	{ "smg",      4 * RTS_TILE_UNITS,       4,    4,  60,    40,      3,      7,     150,   210,          6,           0,            0 },
 	{ "mg",       9 * RTS_TILE_UNITS,       8,    3, 100,    60,      4,      7,     180,   650,         12,           0,            0 },
 	{ "at",       5 * RTS_TILE_UNITS,       1,    0, 190,   100,    150,    190,     130,   500,        130,         128,           70 },
+	{ "engineer", 4 * RTS_TILE_UNITS,       2,    8,  80,    40,      5,      9,     170,   300,          6,           0,            0 },
 	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100 },
 	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0 },
 };
@@ -99,6 +101,9 @@ static constexpr uint16_t RTS_AIM_TICKS = 15;
 static constexpr uint16_t RTS_BLOCKED_WAIT_TICKS = 10;
 /** A squad ordered to shoot at a civilian or a house checks this often (in ticks) whether it can shoot or must walk closer. */
 static constexpr uint RTS_FIRE_ORDER_THINK_INTERVAL = 8;
+
+/** The militia aims this much worse than trained soldiers, in percent of their aiming error. */
+static constexpr int RTS_MILITIA_SPREAD_PERCENT = 150;
 
 /** How far the explosion of a destroyed vehicle hurts people, in RTS units. */
 static constexpr int RTS_VEHICLE_BLAST_RADIUS = 288;
@@ -142,6 +147,7 @@ std::optional<RtsWeapon> RtsParseWeapon(std::string_view name)
 		std::string_view w = _rts_weapons[i].name;
 		if (name == w || (name.size() == 1 && name[0] == w[0])) return static_cast<RtsWeapon>(i);
 	}
+	if (name == "engineers") return RtsWeapon::Engineer;
 	if (name == "rifles") return RtsWeapon::Rifle;
 	if (name == "machinegun") return RtsWeapon::MachineGun;
 	if (name == "launcher" || name == "bazooka") return RtsWeapon::Launcher;
@@ -362,7 +368,7 @@ static bool RtsIsFireOrderHouse(const Squad *sq, TileIndex tile)
 
 /**
  * Where to aim when a squad was ordered to shoot at a civilian or a house.
- * At a house, everybody aims at the point of its walls closest to him, so a soldier next to the house can always hit it.
+ * At a building, everybody aims at the point of its walls closest to him, so a soldier next to the house can always hit it.
  * @param sq The squad.
  * @param from_x X of the soldier (or the squad) who aims, in RTS units.
  * @param from_y Y of the soldier (or the squad) who aims, in RTS units.
@@ -380,13 +386,22 @@ static bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y
 		return true;
 	}
 
-	if (sq->fire_tile == INVALID_TILE || !IsTileType(sq->fire_tile, TileType::House)) return false;
+	if (sq->fire_tile == INVALID_TILE) return false;
 	const TileIndex north = sq->fire_tile;
-	if (RtsHouseNorthTile(north) != north) return false; // Another house was built there.
+	int size_x;
+	int size_y;
+	if (IsTileType(north, TileType::House)) {
+		if (RtsHouseNorthTile(north) != north) return false; // Another house was built there.
 
-	const HouseSpec *hs = HouseSpec::Get(GetHouseType(north));
-	const int size_x = hs->building_flags.Any(BUILDING_2_TILES_X) ? 2 : 1;
-	const int size_y = hs->building_flags.Any(BUILDING_2_TILES_Y) ? 2 : 1;
+		const HouseSpec *hs = HouseSpec::Get(GetHouseType(north));
+		size_x = hs->building_flags.Any(BUILDING_2_TILES_X) ? 2 : 1;
+		size_y = hs->building_flags.Any(BUILDING_2_TILES_Y) ? 2 : 1;
+	} else {
+		/* A military building of the enemy. The order ends when it is captured. */
+		const RtsBuilding *b = RtsGetBuildingAt(north);
+		if (b == nullptr || b->tile != north || !RtsAreEnemies(sq->owner, b->GetOwner())) return false;
+		size_x = size_y = b->GetInfo().size;
+	}
 	/* Slightly inside the walls, so the point is on the tile of the house. */
 	constexpr int32_t INSET = RTS_TILE_UNITS / 8;
 	const int32_t x0 = TileX(north) * RTS_TILE_UNITS + INSET;
@@ -475,6 +490,7 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 	/* The nearest soldier on the line, of any side. */
 	for (Soldier *o : Soldier::Iterate()) {
 		if (o == shooter || !o->IsOnMap()) continue;
+		if (o->in_bunker && o->squad == shooter->squad) continue; // Everybody has his own slit.
 		const int64_t px = o->x - sx;
 		const int64_t py = o->y - sy;
 		const int64_t along = (px * vx + py * vy) / 1024;
@@ -504,7 +520,9 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 	const Soldier *victim = hit.soldier;
 	const TileIndex victim_tile = victim != nullptr ? victim->GetTile() : INVALID_TILE;
 	/* The cover of the shooter does not spoil his shot. The cover of the victim is rolled for by the caller. */
+	const TileIndex victim_bunker = victim != nullptr && victim->in_bunker ? victim_tile : INVALID_TILE;
 	auto passes = [&](TileIndex tile) {
+		if (tile == victim_bunker) return true;
 		if (RtsMayPassHuggedTile(sx, sy, tile, sx, sy, ex, ey)) return true;
 		return victim != nullptr && RtsMayPassHuggedTile(victim->x, victim->y, tile, sx, sy, ex, ey);
 	};
@@ -571,7 +589,7 @@ static bool RtsFriendInLineOfFire(Owner owner, const Soldier *s, int32_t tx, int
 		if (RtsDistanceSquared(sq->x, sq->y, s->x, s->y) > reach * reach) continue;
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *f = Soldier::Get(id);
-			if (f == s || !f->IsOnMap()) continue;
+			if (f == s || !f->IsOnMap() || (f->in_bunker && f->squad == s->squad)) continue;
 			const int64_t px = f->x - s->x;
 			const int64_t py = f->y - s->y;
 			const int64_t along = px * dx + py * dy;
@@ -729,16 +747,17 @@ static Point RtsMuzzle(const Soldier *s)
  * @param tx X of the target in RTS units.
  * @param ty Y of the target in RTS units.
  * @param wi The shooter's weapon.
- * @param at_vehicle Is the target a vehicle? Shells aimed at people blow up on the ground next to them.
+ * @param at_solid Is the target a vehicle or a building? Shells aimed at people blow up on the ground next to them.
  */
-static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const RtsWeaponInfo &wi, bool at_vehicle)
+static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const RtsWeaponInfo &wi, bool at_solid)
 {
 	const int64_t dx = tx - s->x;
 	const int64_t dy = ty - s->y;
 	const int64_t len = std::max<int64_t>(1, RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
 
 	/* Aiming error: the sum of two random numbers, so small errors are more common than large ones. */
-	const int spread = s->moving ? wi.moving_spread : wi.spread;
+	int spread = s->moving ? wi.moving_spread : wi.spread;
+	if (sq->owner == RTS_MILITIA_OWNER) spread = spread * RTS_MILITIA_SPREAD_PERCENT / 100;
 	const int err = (static_cast<int>(RandomRange(2 * spread + 1)) - spread + static_cast<int>(RandomRange(2 * spread + 1)) - spread) / 2;
 
 	/* Direction of the flight with a length of 1024, turned sideways by the error. */
@@ -752,7 +771,7 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 
 	int64_t max_dist = static_cast<int64_t>(wi.range) * 5 / 4;
 	if (wi.IsExplosive()) {
-		if (at_vehicle) {
+		if (at_solid) {
 			max_dist = len + RTS_TILE_UNITS;
 		} else {
 			/* Lands a bit short or far, up to 1/12 of the distance. */
@@ -767,6 +786,7 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 		const RtsCoverInfo ci = RtsGetCover(hit.soldier->x, hit.soldier->y, s->x, s->y);
 		if (ci.cover != RtsCover::None && RandomRange(100) < RtsCoverMissChance(ci.cover)) {
 			switch (ci.cover) {
+				case RtsCover::Bunker:
 				case RtsCover::Building:
 					hit.kind = ci.tile != INVALID_TILE && RtsGetTileCover(ci.tile) == RtsTileCover::House ? RtsBulletHit::Kind::House : RtsBulletHit::Kind::Solid;
 					hit.tile = ci.tile;
@@ -809,6 +829,7 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 			break;
 
 		case RtsBulletHit::Kind::Solid:
+			if (hit.tile != INVALID_TILE) RtsDamageBuilding(hit.tile, damage, wi.penetration);
 			RtsAddImpact(RtsEffectType::Spark, ex, ey, travel);
 			break;
 
@@ -882,7 +903,7 @@ static bool RtsSoldierShootAtOrder(const Squad *sq, Soldier *s, const RtsWeaponI
 		return true;
 	}
 
-	RtsShoot(sq, s, ax, ay, wi, false);
+	RtsShoot(sq, s, ax, ay, wi, sq->fire_civ == CivilianID::Invalid());
 	RtsAfterShot(s->burst_left, s->cooldown, wi);
 	return true;
 }
@@ -905,7 +926,9 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
 	if (t != nullptr && RtsDistanceSquared(s->x, s->y, t->x, t->y) > range2) t = nullptr;
 	/* Between bursts, now and then check that the target can still be seen; if not, look for another one. */
 	const bool rethink = s->burst_left == 0 && (TimerGameTick::counter + s->index.base()) % RTS_RETARGET_INTERVAL == 0;
-	if (t == nullptr || (rethink && !RtsHasLineOfFire(s->x, s->y, t->x, t->y))) {
+	/* There can be a lot of militia: without an enemy squad near them they only look around now and then. */
+	const bool search = t == nullptr && (rethink || sq->owner != RTS_MILITIA_OWNER || Squad::IsValidID(sq->enemy));
+	if (search || (t != nullptr && rethink && !RtsHasLineOfFire(s->x, s->y, t->x, t->y))) {
 		Soldier *nt = RtsFindTarget(sq, s, wi);
 		if (nt != nullptr && nt != t) {
 			/* Aiming at someone new takes a moment. */
@@ -977,6 +1000,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 	int32_t ay = 0;
 	bool aiming = false;
 	bool at_people = false;
+	const bool at_solid = t != nullptr ? t->IsVehicle() : sq->fire_civ == CivilianID::Invalid();
 	if (t != nullptr) {
 		ax = t->x;
 		ay = t->y;
@@ -1008,7 +1032,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 	const int64_t dist2 = RtsDistanceSquared(v->x, v->y, ax, ay);
 	/* The gun: not at a single civilian, and not when the shell would hurt own soldiers. */
 	if (v->cooldown == 0 && !(wi.IsExplosive() && ((t == nullptr && at_people) || RtsFriendNearPoint(sq->owner, ax, ay, wi.splash_radius)))) {
-		RtsShoot(sq, v, ax, ay, wi, t != nullptr && t->IsVehicle());
+		RtsShoot(sq, v, ax, ay, wi, at_solid);
 		RtsAfterShot(v->burst_left, v->cooldown, wi);
 	}
 	/* The machine gun next to it: at people, and at vehicles with thin armour. */
@@ -1016,7 +1040,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 	const RtsWeaponInfo &second = RtsGetWeaponInfo(vi.second_weapon);
 	if (dist2 > static_cast<int64_t>(second.range) * second.range) return;
 	if (!at_people && (t == nullptr || !RtsCanHurt(second, t->type))) return;
-	RtsShoot(sq, v, ax, ay, second, t != nullptr && t->IsVehicle());
+	RtsShoot(sq, v, ax, ay, second, at_solid);
 	RtsAfterShot(v->second_burst, v->second_cooldown, second);
 }
 
@@ -1117,7 +1141,7 @@ void RtsSquadFollowFireOrder(Squad *sq)
 		RtsOnSquadOrderChanged(sq);
 		return;
 	}
-	if (Squad::IsValidID(sq->enemy)) return;
+	if (Squad::IsValidID(sq->enemy) || sq->IsInBunker()) return;
 
 	if (sq->state == SquadState::Idle) sq->facing = RtsTurnTowards(sq->facing, ax - sq->x, ay - sq->y);
 	if ((TimerGameTick::counter + sq->index.base()) % RTS_FIRE_ORDER_THINK_INTERVAL != 0) return;

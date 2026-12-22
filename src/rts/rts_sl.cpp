@@ -23,10 +23,13 @@
 #include "../saveload/saveload_error.hpp"
 #include "../direction_func.h"
 #include "../map_func.h"
+#include "rts_base_gui.h"
+#include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_cover.h"
 #include "rts_effects.h"
+#include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -40,8 +43,10 @@
  *  - 3: M2, fighting: weapons, hit points, targets (new fields), damage of houses (RTSH chunk).
  *  - 4: cover: posts of soldiers, digging squads (new fields), trenches (RTST chunk).
  *  - 5: M3, civilians (RTSC chunk) and orders to shoot at civilians and houses (Squad::fire_civ, Squad::fire_tile).
+ *  - 6: vehicles, carriers and wrecks (RTSW chunk); 16 bit hit points.
+ *  - 7: military buildings (RTSB chunk), towns (RTSN chunk) and engineers, which changed the numbers of the weapons of vehicles.
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 6;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 7;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -77,6 +82,11 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U16>("carrier", SLE_OBJECT_ADDRESS(Squad, carrier)),
 	SaveLoad::Variable<VarFileType::U16>("board", SLE_OBJECT_ADDRESS(Squad, board)),
 	SaveLoad::Variable<VarFileType::U8>("board_wait", SLE_OBJECT_ADDRESS(Squad, board_wait)),
+	SaveLoad::Variable<VarFileType::U8>("full_size", SLE_OBJECT_ADDRESS(Squad, full_size)),
+	SaveLoad::Variable<VarFileType::U16>("town", SLE_OBJECT_ADDRESS(Squad, town)),
+	SaveLoad::Variable<VarFileType::U16>("bunker", SLE_OBJECT_ADDRESS(Squad, bunker)),
+	SaveLoad::Variable<VarFileType::U16>("enter", SLE_OBJECT_ADDRESS(Squad, enter)),
+	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(Squad, work)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -148,6 +158,31 @@ static const SaveLoad _trench_desc[] = {
 	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsTrench, tile)),
 	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(RtsTrench, work)),
 	SaveLoad::Variable<VarFileType::U8>("facing", SLE_OBJECT_ADDRESS(RtsTrench, facing)),
+};
+
+/** Description of a military building within the savegame. Its owner is stored on the map. */
+static const SaveLoad _building_desc[] = {
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsBuilding, type)),
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsBuilding, tile)),
+	SaveLoad::Variable<VarFileType::U16>("town", SLE_OBJECT_ADDRESS(RtsBuilding, town)),
+	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(RtsBuilding, work)),
+	SaveLoad::Variable<VarFileType::U16>("hp", SLE_OBJECT_ADDRESS(RtsBuilding, hp)),
+	SaveLoad::Variable<VarFileType::U8>("repair", SLE_OBJECT_ADDRESS(RtsBuilding, repair)),
+	SaveLoad::Vector<VarFileType::U8>("queue", SLE_OBJECT_ADDRESS(RtsBuilding, queue)),
+	SaveLoad::Variable<VarFileType::U16>("progress", SLE_OBJECT_ADDRESS(RtsBuilding, progress)),
+	SaveLoad::Variable<VarFileType::U32>("rally", SLE_OBJECT_ADDRESS(RtsBuilding, rally)),
+};
+
+/** Description of the war state of a town within the savegame. */
+static const SaveLoad _town_desc[] = {
+	SaveLoad::Variable<VarFileType::U16>("town", SLE_OBJECT_ADDRESS(RtsTown, town)),
+	SaveLoad::Variable<VarFileType::U8>("owner", SLE_OBJECT_ADDRESS(RtsTown, owner)),
+	SaveLoad::Variable<VarFileType::U8>("captor", SLE_OBJECT_ADDRESS(RtsTown, captor)),
+	SaveLoad::Variable<VarFileType::U16>("capture", SLE_OBJECT_ADDRESS(RtsTown, progress_capture)),
+	SaveLoad::Variable<VarFileType::U8>("militia_wait", SLE_OBJECT_ADDRESS(RtsTown, militia_wait)),
+	SaveLoad::Vector<VarFileType::U8>("queue", SLE_OBJECT_ADDRESS(RtsTown, queue)),
+	SaveLoad::Variable<VarFileType::U16>("progress", SLE_OBJECT_ADDRESS(RtsTown, progress)),
+	SaveLoad::Variable<VarFileType::U32>("rally", SLE_OBJECT_ADDRESS(RtsTown, rally)),
 };
 
 /** RTS savegame version. */
@@ -326,6 +361,55 @@ struct RTSWChunkHandler : ChunkHandler {
 	}
 };
 
+/** Military buildings. */
+struct RTSBChunkHandler : ChunkHandler {
+	RTSBChunkHandler() : ChunkHandler("RTSB", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_building_desc);
+		for (RtsBuilding *b : RtsBuilding::Iterate()) {
+			SlSetArrayIndex(b->index);
+			SlObject(b, _building_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_building_desc);
+		int index;
+		while ((index = SlIterateArray()) != -1) {
+			RtsBuilding *b = RtsBuilding::CreateAtIndex(RtsBuildingID(index));
+			SlObject(b, slt);
+		}
+	}
+};
+
+/** Towns in the war. */
+struct RTSNChunkHandler : ChunkHandler {
+	RTSNChunkHandler() : ChunkHandler("RTSN", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_town_desc);
+		int index = 0;
+		for (auto &[town, t] : _rts_towns) {
+			SlSetArrayIndex(index++);
+			SlObject(&t, _town_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_town_desc);
+		while (SlIterateArray() != -1) {
+			RtsTown t;
+			SlObject(&t, slt);
+			_rts_towns[t.town] = t;
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
@@ -333,6 +417,8 @@ static const RTSHChunkHandler RTSH;
 static const RTSTChunkHandler RTST;
 static const RTSCChunkHandler RTSC;
 static const RTSWChunkHandler RTSW;
+static const RTSBChunkHandler RTSB;
+static const RTSNChunkHandler RTSN;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
@@ -341,6 +427,8 @@ static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTST,
 	RTSC,
 	RTSW,
+	RTSB,
+	RTSN,
 };
 
 /**
@@ -355,6 +443,8 @@ struct RtsStateCleaner : PoolBase {
 		_rts_house_damage.clear();
 		_rts_trenches.clear();
 		_rts_wrecks.clear();
+		_rts_towns.clear();
+		RtsClearBuildMenu();
 		RtsClearEffects();
 	}
 };

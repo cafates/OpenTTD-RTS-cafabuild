@@ -389,7 +389,14 @@ enum class Commands : uint8_t {
 	RtsFireAt, ///< order a squad to shoot at a civilian or a house
 	RtsSpawnVehicle, ///< spawn a military vehicle (test cheat)
 	RtsBoard, ///< order a squad to get into an armoured personnel carrier
-	RtsUnload, ///< order an armoured personnel carrier to let its squad out
+	RtsUnload, ///< order an armoured personnel carrier to let its squad out, or a squad to leave its pillbox
+	RtsBuild, ///< order engineers to build a military building
+	RtsWork, ///< order engineers to go on building or to repair a military building
+	RtsEnter, ///< order a squad to get into a pillbox
+	RtsHire, ///< hire a unit in a military building or a town
+	RtsCancelHire, ///< cancel a unit that is waiting to be trained
+	RtsSetRally, ///< choose where new units go
+	RtsClaimTown, ///< choose the first town of a company
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };
