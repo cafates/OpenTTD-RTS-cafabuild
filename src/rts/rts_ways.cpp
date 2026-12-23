@@ -101,7 +101,8 @@ static std::vector<TileIndex> _rts_broken_tiles;
  */
 bool RtsIsWayBroken(TileIndex tile)
 {
-	return !_rts_broken_tiles.empty() && std::ranges::binary_search(_rts_broken_tiles, tile);
+	/* The sea may have taken it since the list was made. */
+	return !_rts_broken_tiles.empty() && std::ranges::binary_search(_rts_broken_tiles, tile) && RtsGetWayTile(tile) != INVALID_TILE;
 }
 
 /**
@@ -597,7 +598,8 @@ void RtsWaysChangeOwnership(Owner old_owner, Owner new_owner)
 /** Check the loaded ways, and make the list of broken tiles. */
 void RtsWaysAfterLoad()
 {
-	std::erase_if(_rts_ways, [](const auto &it) { return it.first != it.second.tile || RtsGetWayTile(it.first) != it.first; });
+	/* Keep those that do not exist any more: the server forgets them at the start of the next day too. */
+	std::erase_if(_rts_ways, [](const auto &it) { return it.first >= Map::Size(); });
 	std::erase_if(_rts_charges, [](const RtsCharge &charge) { return charge.tile >= Map::Size(); });
 	RtsUpdateBrokenTiles();
 }
