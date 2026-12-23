@@ -34,6 +34,7 @@
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "../safeguards.h"
 
@@ -49,8 +50,9 @@
  *  - 7: military buildings (RTSB chunk), towns (RTSN chunk) and engineers, which changed the numbers of the weapons of vehicles.
  *  - 8: stocks of cargo in military buildings, and the cargo used by the units in training (new fields).
  *  - 9: squads riding on trains and road vehicles (new fields), measured times between stations (RTSL chunk).
+ *  - 10: damaged and broken roads, tracks and bridges (RTSR chunk), charges (RTSX chunk), engineers who blow them up or repair them (new fields).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 9;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 10;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -91,6 +93,9 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U16>("bunker", SLE_OBJECT_ADDRESS(Squad, bunker)),
 	SaveLoad::Variable<VarFileType::U16>("enter", SLE_OBJECT_ADDRESS(Squad, enter)),
 	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(Squad, work)),
+	SaveLoad::Variable<VarFileType::U32>("way", SLE_OBJECT_ADDRESS(Squad, way)),
+	SaveLoad::Variable<VarFileType::Bool>("way_repair", SLE_OBJECT_ADDRESS(Squad, way_repair)),
+	SaveLoad::Variable<VarFileType::U16>("way_work", SLE_OBJECT_ADDRESS(Squad, way_work)),
 	SaveLoad::Variable<VarFileType::U8>("ride_state", SLE_OBJECT_ADDRESS(Squad, ride_state)),
 	SaveLoad::Variable<VarFileType::Bool>("seek_ride", SLE_OBJECT_ADDRESS(Squad, seek_ride)),
 	SaveLoad::Variable<VarFileType::Bool>("ride_leave", SLE_OBJECT_ADDRESS(Squad, ride_leave)),
@@ -255,6 +260,25 @@ static const SaveLoad _leg_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsSavedLeg, key.type)),
 	SaveLoad::Variable<VarFileType::U32>("travel", SLE_OBJECT_ADDRESS(RtsSavedLeg, leg.travel)),
 	SaveLoad::Variable<VarFileType::U32>("stop", SLE_OBJECT_ADDRESS(RtsSavedLeg, leg.stop)),
+};
+
+/** Description of a damaged road, track or bridge within the savegame. */
+static const SaveLoad _way_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsWay, tile)),
+	SaveLoad::Variable<VarFileType::U16>("damage", SLE_OBJECT_ADDRESS(RtsWay, damage)),
+	SaveLoad::Variable<VarFileType::U16>("work", SLE_OBJECT_ADDRESS(RtsWay, work)),
+	SaveLoad::Variable<VarFileType::Bool>("broken", SLE_OBJECT_ADDRESS(RtsWay, broken)),
+	SaveLoad::Variable<VarFileType::U8>("breaker", SLE_OBJECT_ADDRESS(RtsWay, breaker)),
+	SaveLoad::Variable<VarFileType::Bool>("deliberate", SLE_OBJECT_ADDRESS(RtsWay, deliberate)),
+};
+
+/** Description of a charge within the savegame. */
+static const SaveLoad _charge_desc[] = {
+	SaveLoad::Variable<VarFileType::U32>("tile", SLE_OBJECT_ADDRESS(RtsCharge, tile)),
+	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(RtsCharge, x)),
+	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(RtsCharge, y)),
+	SaveLoad::Variable<VarFileType::U16>("fuse", SLE_OBJECT_ADDRESS(RtsCharge, fuse)),
+	SaveLoad::Variable<VarFileType::U8>("owner", SLE_OBJECT_ADDRESS(RtsCharge, owner)),
 };
 
 /** RTS savegame version. */
@@ -514,6 +538,56 @@ struct RTSLChunkHandler : ChunkHandler {
 	}
 };
 
+/** Damaged roads, tracks and bridges. */
+struct RTSRChunkHandler : ChunkHandler {
+	RTSRChunkHandler() : ChunkHandler("RTSR", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_way_desc);
+		int index = 0;
+		for (auto &[tile, w] : _rts_ways) {
+			SlSetArrayIndex(index++);
+			SlObject(&w, _way_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_way_desc);
+		while (SlIterateArray() != -1) {
+			RtsWay w;
+			SlObject(&w, slt);
+			_rts_ways[w.tile] = w;
+		}
+	}
+};
+
+/** Charges of engineers. */
+struct RTSXChunkHandler : ChunkHandler {
+	RTSXChunkHandler() : ChunkHandler("RTSX", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_charge_desc);
+		int index = 0;
+		for (RtsCharge &c : _rts_charges) {
+			SlSetArrayIndex(index++);
+			SlObject(&c, _charge_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_charge_desc);
+		while (SlIterateArray() != -1) {
+			RtsCharge c;
+			SlObject(&c, slt);
+			_rts_charges.push_back(c);
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
@@ -524,6 +598,8 @@ static const RTSWChunkHandler RTSW;
 static const RTSBChunkHandler RTSB;
 static const RTSNChunkHandler RTSN;
 static const RTSLChunkHandler RTSL;
+static const RTSRChunkHandler RTSR;
+static const RTSXChunkHandler RTSX;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
@@ -535,6 +611,8 @@ static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSB,
 	RTSN,
 	RTSL,
+	RTSR,
+	RTSX,
 };
 
 /**
@@ -551,6 +629,7 @@ struct RtsStateCleaner : PoolBase {
 		_rts_wrecks.clear();
 		_rts_towns.clear();
 		_rts_ride_legs.clear();
+		RtsClearWays();
 		RtsClearBuildMenu();
 		RtsClearEffects();
 		RtsClearSounds();

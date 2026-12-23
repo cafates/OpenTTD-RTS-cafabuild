@@ -33,6 +33,7 @@
 #include "rts_effects.h"
 #include "rts_gui.h"
 #include "rts_pathfind.h"
+#include "rts_traffic.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -233,7 +234,7 @@ void Squad::VehicleTick()
 	this->facing = v->direction;
 
 	v->moving = false;
-	if (driving && want == v->direction && !RtsMustWaitForVehicle(this)) {
+	if (driving && want == v->direction && !RtsMustWaitForVehicle(this) && !RtsMustWaitForTrain(this)) {
 		int speed = RtsWalkSpeed(this->GetTile(), this->type);
 		if (v->turn_wait > 0) speed = std::max(1, speed / 2); // Slower in curves.
 		const int32_t old_x = this->x;

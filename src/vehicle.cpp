@@ -64,6 +64,7 @@
 #include "timer/timer_game_tick.h"
 
 #include "rts/rts_ride.h"
+#include "rts/rts_ways.h"
 
 #include "table/strings.h"
 
@@ -561,6 +562,8 @@ void VehiclesOnTile::Iterator::SkipFalseMatches()
  */
 CommandCost EnsureNoVehicleOnGround(TileIndex tile)
 {
+	if (CommandCost ret = RtsCheckWayIsIntact(tile); ret.Failed()) return ret; // OpenTTD RTS
+
 	int z = GetTileMaxPixelZ(tile);
 
 	/* Value v is not safe in MP games, however, it is used to generate a local
@@ -585,6 +588,8 @@ CommandCost EnsureNoVehicleOnGround(TileIndex tile)
  */
 CommandCost TunnelBridgeIsFree(TileIndex tile, TileIndex endtile, const Vehicle *ignore)
 {
+	if (CommandCost ret = RtsCheckWayIsIntact(tile); ret.Failed()) return ret; // OpenTTD RTS
+
 	for (TileIndex t : {tile, endtile}) {
 		/* Value v is not safe in MP games, however, it is used to generate a local
 		 * error message only (which may be different for different machines).
@@ -609,6 +614,8 @@ CommandCost TunnelBridgeIsFree(TileIndex tile, TileIndex endtile, const Vehicle 
  */
 CommandCost EnsureNoTrainOnTrackBits(TileIndex tile, TrackBits track_bits)
 {
+	if (CommandCost ret = RtsCheckWayIsIntact(tile); ret.Failed()) return ret; // OpenTTD RTS
+
 	/* Value v is not safe in MP games, however, it is used to generate a local
 	 * error message only (which may be different for different machines).
 	 * Such a message does not affect MP synchronisation.

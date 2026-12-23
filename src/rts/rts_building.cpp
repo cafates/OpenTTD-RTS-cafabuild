@@ -23,6 +23,7 @@
 #include "../debug.h"
 #include "../effectvehicle_func.h"
 #include "../landscape.h"
+#include "../bridge_map.h"
 #include "../cargotype.h"
 #include "../landscape_cmd.h"
 #include "../map_func.h"
@@ -47,6 +48,7 @@
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "table/strings.h"
 
@@ -887,7 +889,7 @@ bool Squad::FollowWorkOrder()
 			this->need_posts = true;
 		}
 		const bool busy = this->state != SquadState::Idle || Squad::IsValidID(this->enemy) || this->target != SquadID::Invalid() || this->fire_civ != CivilianID::Invalid() ||
-			this->fire_tile != INVALID_TILE || !this->dig_tiles.empty() || this->board != SquadID::Invalid() || this->enter != RtsBuildingID::Invalid();
+			this->fire_tile != INVALID_TILE || !this->dig_tiles.empty() || this->board != SquadID::Invalid() || this->enter != RtsBuildingID::Invalid() || this->way != INVALID_TILE;
 		if (busy || phase % RTS_WORK_THINK_INTERVAL != 0) return false;
 
 		int64_t best = static_cast<int64_t>(RTS_WORK_HELP_DISTANCE) * RTS_WORK_HELP_DISTANCE;
@@ -917,6 +919,93 @@ bool Squad::FollowWorkOrder()
 		if (goal != INVALID_TILE) this->GoTo(goal);
 	}
 	return false;
+}
+
+/**
+ * Engineers carry out an order to blow up or repair a road, track or bridge. When they have nothing to do,
+ * they look for broken ones nearby and repair them.
+ * @param[out] place Where they work.
+ * @return \c true if they are there and work.
+ */
+bool Squad::FollowWayOrder(Point &place)
+{
+	if (!this->IsEngineers()) return false;
+
+	const uint phase = TimerGameTick::counter + this->index.base();
+	bool start = false;
+	if (this->way != INVALID_TILE && (RtsGetWayTile(this->way) != this->way || RtsIsWayBroken(this->way) != this->way_repair)) {
+		/* It is repaired, or somebody else blew it up. */
+		RtsOnSquadOrderChanged(this);
+		this->way = INVALID_TILE;
+		this->way_work = 0;
+		this->need_posts = true;
+	}
+	if (this->way == INVALID_TILE) {
+		const bool busy = this->state != SquadState::Idle || Squad::IsValidID(this->enemy) || this->target != SquadID::Invalid() || this->fire_civ != CivilianID::Invalid() ||
+			this->fire_tile != INVALID_TILE || !this->dig_tiles.empty() || this->board != SquadID::Invalid() || this->enter != RtsBuildingID::Invalid() ||
+			this->work != RtsBuildingID::Invalid() || this->ride_state != RtsRideState::None;
+		if (busy || phase % RTS_WORK_THINK_INTERVAL != 0) return false;
+		this->way = RtsFindWayToRepair(this->owner, this->x, this->y, RTS_WORK_HELP_DISTANCE);
+		if (this->way == INVALID_TILE) return false;
+		this->way_repair = true;
+		this->way_work = 0;
+		start = true;
+	}
+
+	/* At a bridge they work at one of its ends. When the closest one cannot be reached, they try the other one next. */
+	std::array<TileIndex, 2> ends = { this->way, RtsIsBridgeWay(this->way) ? GetOtherBridgeEnd(this->way) : this->way };
+	auto centre = [](TileIndex tile) { return Point{ static_cast<int>(TileX(tile)) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, static_cast<int>(TileY(tile)) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2 }; };
+	auto distance = [&](TileIndex tile) { return RtsDistanceSquared(this->x, this->y, centre(tile).x, centre(tile).y); };
+	if (distance(ends[1]) < distance(ends[0])) std::swap(ends[0], ends[1]);
+
+	place = centre(ends[0]);
+	if (distance(ends[0]) <= static_cast<int64_t>(RTS_TILE_UNITS) * RTS_TILE_UNITS && RtsIsTileWalkable(this->GetTile())) {
+		if (this->state != SquadState::Idle) this->Stop();
+		return true;
+	}
+
+	/* Walk there. When it cannot be reached, try again now and then. */
+	if (this->state == SquadState::Idle && (start || phase % RTS_WORK_RETRY_INTERVAL == 0)) {
+		this->GoTo(ends[start ? 0 : phase / RTS_WORK_RETRY_INTERVAL % 2]);
+	}
+	return false;
+}
+
+/** An engineer works for one tick on the charge, or on the repair. */
+void Squad::WayWork()
+{
+	if (TimerGameTick::counter % 16 == 0) RtsMarkWayBarDirty(this->x, this->y);
+	if (this->way_repair) {
+		RtsAddRepairWork(this->way);
+	} else if (this->way_work < UINT16_MAX) {
+		this->way_work++;
+	}
+}
+
+/**
+ * The charge is ready: the engineers light the fuse and run.
+ * @param place Where the charge is.
+ */
+void Squad::LightFuse(const Point &place)
+{
+	const TileIndex way = this->way;
+	RtsMarkWayBarDirty(this->x, this->y);
+	RtsPlantCharge(way, place.x, place.y, this->owner);
+	RtsOnSquadOrderChanged(this);
+	this->ClearOrders();
+
+	/* Back to where they came from, or else to any other side, but not over the bridge. */
+	static constexpr int DISTANCE = 4 * RTS_TILE_UNITS;
+	static const uint turns[] = { 4, 3, 5, 2, 6, 1, 7, 0 };
+	for (uint turn : turns) {
+		const Point f = RtsDirectionVector(static_cast<Direction>((to_underlying(this->facing) + turn) % 8));
+		const int32_t x = place.x + f.x * DISTANCE / 256;
+		const int32_t y = place.y + f.y * DISTANCE / 256;
+		const TileIndex tile = RtsTileAt(x, y);
+		if (RtsGetWayTile(tile) == way || !RtsIsTileWalkable(tile) || !RtsIsStraightWalkable(this->x, this->y, x, y)) continue;
+		this->GoTo(tile);
+		return;
+	}
 }
 
 /* ---------------------------------------------------------------------------------------------- */

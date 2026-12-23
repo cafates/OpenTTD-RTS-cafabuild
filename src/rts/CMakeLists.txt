@@ -33,9 +33,13 @@ add_files(
     rts_sprites.h
     rts_town.cpp
     rts_town.h
+    rts_traffic.cpp
+    rts_traffic.h
     rts_type.h
     rts_unit.cpp
     rts_unit.h
     rts_vehicle.cpp
     rts_vehicle.h
+    rts_ways.cpp
+    rts_ways.h
 )

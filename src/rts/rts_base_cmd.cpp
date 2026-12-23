@@ -30,6 +30,7 @@
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "table/strings.h"
 
@@ -163,6 +164,69 @@ CommandCost CmdRtsWork(DoCommandFlags flags, SquadID squad_id, RtsBuildingID bui
 		sq->work = b->index;
 		sq->GoTo(b->tile);
 	}
+	return CommandCost();
+}
+
+/**
+ * Give engineers an order for a road, track or bridge.
+ * @param sq The engineers.
+ * @param way The way.
+ * @param repair Shall they repair it, or blow it up?
+ */
+static void RtsOrderWay(Squad *sq, TileIndex way, bool repair)
+{
+	RtsOnSquadOrderChanged(sq);
+	sq->LeaveBunker();
+	sq->ClearOrders();
+	sq->way = way;
+	sq->way_repair = repair;
+	/* The end of a bridge that is closer. */
+	TileIndex goal = way;
+	if (RtsIsBridgeWay(way)) {
+		const TileIndex end = GetOtherBridgeEnd(way);
+		if (DistanceSquare(end, sq->GetTile()) < DistanceSquare(way, sq->GetTile())) goal = end;
+	}
+	sq->GoTo(goal);
+}
+
+/**
+ * Order engineers to blow up a road, track or bridge, whoever owns it. They walk there, place a charge and run.
+ * @param flags Type of operation.
+ * @param squad_id The squad.
+ * @param tile Any tile of it.
+ * @return The cost of this operation or an error.
+ */
+CommandCost CmdRtsDemolish(DoCommandFlags flags, SquadID squad_id, TileIndex tile)
+{
+	Squad *sq;
+	CommandCost ret = RtsCheckSquad(squad_id, sq);
+	if (ret.Failed()) return ret;
+	if (!sq->IsEngineers()) return CommandCost(STR_ERROR_RTS_NOT_ENGINEERS);
+	const TileIndex way = RtsGetWayTile(tile);
+	if (way == INVALID_TILE) return CommandCost(STR_ERROR_RTS_NO_WAY_HERE);
+	if (RtsIsWayBroken(way)) return CommandCost(STR_ERROR_RTS_BROKEN_ALREADY);
+
+	if (flags.Test(DoCommandFlag::Execute)) RtsOrderWay(sq, way, false);
+	return CommandCost();
+}
+
+/**
+ * Order engineers to repair a road, track or bridge, whoever owns it.
+ * @param flags Type of operation.
+ * @param squad_id The squad.
+ * @param tile Any tile of it.
+ * @return The cost of this operation or an error.
+ */
+CommandCost CmdRtsRepairWay(DoCommandFlags flags, SquadID squad_id, TileIndex tile)
+{
+	Squad *sq;
+	CommandCost ret = RtsCheckSquad(squad_id, sq);
+	if (ret.Failed()) return ret;
+	if (!sq->IsEngineers()) return CommandCost(STR_ERROR_RTS_NOT_ENGINEERS);
+	const TileIndex way = RtsGetWayTile(tile);
+	if (way == INVALID_TILE || !RtsIsWayBroken(way)) return CommandCost(STR_ERROR_RTS_NOTHING_TO_REPAIR);
+
+	if (flags.Test(DoCommandFlag::Execute)) RtsOrderWay(sq, way, true);
 	return CommandCost();
 }
 

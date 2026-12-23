@@ -122,6 +122,10 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	RtsBuildingID enter = RtsBuildingID::Invalid(); ///< The pillbox the squad was ordered to get into.
 	RtsBuildingID work = RtsBuildingID::Invalid(); ///< Engineers: the building they were ordered to build or repair.
 
+	TileIndex way = INVALID_TILE; ///< Engineers: the road, track or bridge they were ordered to blow up or repair, see RtsWay::tile.
+	bool way_repair = false; ///< Engineers: do they repair it?
+	uint16_t way_work = 0; ///< Engineers: ticks of work on the charge.
+
 	RtsRideState ride_state = RtsRideState::None; ///< Riding on a train or road vehicle, see rts_ride.h.
 	bool seek_ride = false; ///< When the next path is planned, look whether riding is faster.
 	bool ride_leave = false; ///< Get out at the next stop, whatever it is: there is a new order.
@@ -182,6 +186,9 @@ private:
 	void BunkerTick();
 	void FollowEnterOrder();
 	bool FollowWorkOrder();
+	bool FollowWayOrder(Point &place);
+	void WayWork();
+	void LightFuse(const Point &place);
 	Point GetDigSpot(uint slot) const;
 };
 
