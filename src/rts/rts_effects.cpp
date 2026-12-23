@@ -20,6 +20,7 @@
 #include "../palette_func.h"
 #include "../viewport_func.h"
 #include "../zoom_func.h"
+#include "../tile_map.h"
 #include "../network/network.h"
 #include "rts_civilian.h"
 #include "rts_effects.h"
@@ -41,23 +42,35 @@ static constexpr int RTS_TRACER_HEIGHT = 6;
 /** Bodies stay this many ticks (about 100 seconds). */
 static constexpr uint16_t RTS_BODY_LIFE = 3700;
 /** Ticks per frame of a falling soldier. */
-static constexpr uint16_t RTS_DYING_FRAME_TICKS = 5;
+static constexpr uint16_t RTS_DYING_FRAME_TICKS = 4;
 /** At most this many bodies (and as many blood pools) at the same time; the oldest disappear first. */
 static constexpr uint RTS_MAX_BODIES = 300;
 /** At most this many effects at the same time. */
-static constexpr size_t RTS_MAX_EFFECTS = 2000;
+static constexpr size_t RTS_MAX_EFFECTS = 4000;
 
-/** Number of frames of the explosion of a shell (sprites of the base graphics). */
-static constexpr uint RTS_EXPLOSION_FRAMES = 12;
-/** Number of frames of the explosion of a vehicle (sprites of the base graphics). */
-static constexpr uint RTS_BIG_EXPLOSION_FRAMES = 16;
-/** Number of frames of smoke (sprites of the base graphics). */
-static constexpr uint RTS_SMOKE_FRAMES = 5;
+/** Burnt earth stays this many ticks (about 100 seconds). */
+static constexpr uint16_t RTS_SCORCH_LIFE = 3700;
+/** At most this many marks of burnt earth at the same time; the oldest disappear first. */
+static constexpr uint RTS_MAX_SCORCHES = 200;
+/** Ticks per frame of the explosion of a shell. */
+static constexpr uint16_t RTS_EXPLOSION_FRAME_TICKS = 3;
+/** Ticks per frame of the explosion of a vehicle. */
+static constexpr uint16_t RTS_BIG_EXPLOSION_FRAME_TICKS = 3;
+/** Ticks per frame of a puff of smoke. */
+static constexpr uint16_t RTS_SMOKE_FRAME_TICKS = 11;
+/** Ticks per frame of the flash of a gun. */
+static constexpr uint16_t RTS_GUN_FLASH_FRAME_TICKS = 3;
+/** Number of puffs of smoke that rise from the ruin of a house. */
+static constexpr uint RTS_RUIN_SMOKE_PUFFS = 40;
+/** Ticks between two puffs of smoke of a ruin. */
+static constexpr uint RTS_RUIN_SMOKE_INTERVAL = 18;
+/** Height of the gun of a vehicle above the ground, in world pixels. */
+static constexpr int RTS_GUN_HEIGHT = 7;
 
 /** One visual effect. */
 struct RtsEffect {
 	RtsEffectType type; ///< Kind of effect.
-	uint8_t variant = 0; ///< Direction of a body, variant of a blood pool.
+	uint8_t variant = 0; ///< Direction and way to fall of a body, variant of a blood pool or burnt earth, drift of smoke.
 	PaletteID pal = PAL_NONE; ///< Palette (company colour of a body).
 	SpriteID sprite = 0; ///< First sprite of a falling soldier or civilian (direction 0, frame 0).
 	uint16_t delay = 0; ///< Ticks before it appears.
@@ -85,9 +98,11 @@ static uint16_t RtsEffectLife(const RtsEffect &e)
 		case RtsEffectType::Dust: return RTS_DUST_FRAMES * 3;
 		case RtsEffectType::Spark: return RTS_SPARK_FRAMES * 2;
 		case RtsEffectType::BloodSpurt: return RTS_BLOOD_SPURT_FRAMES * 3;
-		case RtsEffectType::Explosion: return RTS_EXPLOSION_FRAMES * 2;
-		case RtsEffectType::BigExplosion: return RTS_BIG_EXPLOSION_FRAMES * 3;
-		case RtsEffectType::Smoke: return RTS_SMOKE_FRAMES * 14;
+		case RtsEffectType::Explosion: return RTS_EXPLOSION_FRAMES * RTS_EXPLOSION_FRAME_TICKS;
+		case RtsEffectType::BigExplosion: return RTS_BIG_EXPLOSION_FRAMES * RTS_BIG_EXPLOSION_FRAME_TICKS;
+		case RtsEffectType::Smoke: return RTS_SMOKE_FRAMES * RTS_SMOKE_FRAME_TICKS;
+		case RtsEffectType::GunFlash: return RTS_GUN_FLASH_FRAMES * RTS_GUN_FLASH_FRAME_TICKS;
+		case RtsEffectType::Scorch: return RTS_SCORCH_LIFE;
 		case RtsEffectType::BloodPool:
 		case RtsEffectType::Body: return RTS_BODY_LIFE;
 		case RtsEffectType::Tracer: {
@@ -107,6 +122,7 @@ static bool RtsEffectChanges(const RtsEffect &e)
 {
 	switch (e.type) {
 		case RtsEffectType::Body: return e.age <= RTS_DYING_FRAME_TICKS * (RTS_DYING_FRAMES - 1);
+		case RtsEffectType::Scorch:
 		case RtsEffectType::BloodPool: return false;
 		default: return true;
 	}
@@ -152,7 +168,7 @@ static Rect RtsEffectArea(const RtsEffect &e)
 	if (e.type == RtsEffectType::Explosion || e.type == RtsEffectType::BigExplosion || e.type == RtsEffectType::Smoke) {
 		return { pt.x - 40 * RTS_ZB, pt.y - 70 * RTS_ZB, pt.x + 40 * RTS_ZB, pt.y + 20 * RTS_ZB };
 	}
-	return { pt.x - 10 * RTS_ZB, pt.y - 16 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 6 * RTS_ZB };
+	return { pt.x - 26 * RTS_ZB, pt.y - 24 * RTS_ZB, pt.x + 26 * RTS_ZB, pt.y + 16 * RTS_ZB };
 }
 
 /**
@@ -228,8 +244,52 @@ void RtsAddTracer(int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 }
 
 /**
+ * Can the earth of a tile be burnt? Not on water, and not where a house or a station stands.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @return \c true if marks of an explosion show there.
+ */
+static bool RtsShowsScorch(int32_t x, int32_t y)
+{
+	const uint tx = x / RTS_TILE_UNITS;
+	const uint ty = y / RTS_TILE_UNITS;
+	if (tx >= Map::SizeX() || ty >= Map::SizeY()) return false;
+	const TileType type = GetTileType(TileXY(tx, ty));
+	return type == TileType::Clear || type == TileType::Trees || type == TileType::Road || type == TileType::Railway;
+}
+
+/**
+ * Leave burnt earth where something blew up.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ * @param big Was it a vehicle?
+ * @param delay Ticks until it shows.
+ */
+static void RtsAddScorch(int32_t x, int32_t y, bool big, uint16_t delay)
+{
+	if (!RtsShowsScorch(x, y)) return;
+
+	uint count = 0;
+	RtsEffect *oldest = nullptr;
+	for (RtsEffect &e : _rts_effects) {
+		if (e.type != RtsEffectType::Scorch) continue;
+		count++;
+		if (oldest == nullptr || e.age > oldest->age) oldest = &e;
+	}
+	if (count >= RTS_MAX_SCORCHES && oldest != nullptr) oldest->age = RTS_SCORCH_LIFE; // Expires in the next tick.
+
+	RtsEffect e{RtsEffectType::Scorch};
+	e.x = x;
+	e.y = y;
+	e.z = RtsGroundHeight(x, y) / RTS_SUBPIXELS;
+	e.variant = static_cast<uint8_t>(big ? RTS_SCORCH_VARIANTS + InteractiveRandomRange(RTS_BIG_SCORCH_VARIANTS) : InteractiveRandomRange(RTS_SCORCH_VARIANTS));
+	e.delay = delay + 4; // Behind the flash.
+	RtsAddEffect(std::move(e));
+}
+
+/**
  * Show where a bullet hit.
- * @param type Dust, Spark, BloodSpurt, Explosion, BigExplosion or Smoke.
+ * @param type Dust, Spark, BloodSpurt, Explosion, BigExplosion, Smoke or GunFlash.
  * @param x X in RTS units.
  * @param y Y in RTS units.
  * @param delay Ticks until the bullet arrives.
@@ -242,7 +302,28 @@ void RtsAddImpact(RtsEffectType type, int32_t x, int32_t y, uint16_t delay)
 	e.y = y;
 	e.z = RtsGroundHeight(x, y) / RTS_SUBPIXELS;
 	e.delay = delay;
+	if (type == RtsEffectType::Smoke) e.variant = static_cast<uint8_t>(InteractiveRandomRange(5));
 	RtsAddEffect(std::move(e));
+
+	if (type == RtsEffectType::Explosion || type == RtsEffectType::BigExplosion) RtsAddScorch(x, y, type == RtsEffectType::BigExplosion, delay);
+}
+
+/**
+ * Show a house or military building collapsing on a tile: an explosion, and smoke from the ruin for a while.
+ * @param tile The tile, already cleared.
+ */
+void RtsAddCollapse(TileIndex tile)
+{
+	if (!RtsShowEffects()) return;
+	const int32_t x = TileX(tile) * RTS_TILE_UNITS;
+	const int32_t y = TileY(tile) * RTS_TILE_UNITS;
+	auto somewhere = []() { return RTS_TILE_UNITS / 4 + static_cast<int32_t>(InteractiveRandomRange(RTS_TILE_UNITS / 2)); };
+
+	/* The tiles of a big building do not blow up in step. */
+	RtsAddImpact(RtsEffectType::BigExplosion, x + RTS_TILE_UNITS / 2, y + RTS_TILE_UNITS / 2, static_cast<uint16_t>(InteractiveRandomRange(16)));
+	for (uint i = 0; i < RTS_RUIN_SMOKE_PUFFS; i++) {
+		RtsAddImpact(RtsEffectType::Smoke, x + somewhere(), y + somewhere(), static_cast<uint16_t>(20 + i * RTS_RUIN_SMOKE_INTERVAL + InteractiveRandomRange(RTS_RUIN_SMOKE_INTERVAL)));
+	}
 }
 
 /**
@@ -290,7 +371,7 @@ static void RtsAddFallingPerson(int32_t x, int32_t y, Direction dir, SpriteID sp
 	body.x = x;
 	body.y = y;
 	body.z = z;
-	body.variant = static_cast<uint8_t>(to_underlying(dir) & 7);
+	body.variant = static_cast<uint8_t>((to_underlying(dir) & 7) * RTS_DYING_WAYS + InteractiveRandomRange(RTS_DYING_WAYS));
 	body.sprite = sprite;
 	body.pal = pal;
 	body.delay = delay;
@@ -322,7 +403,7 @@ void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay
 void RtsAddCivilianBody(int32_t x, int32_t y, Direction dir, uint8_t look, uint16_t delay)
 {
 	if (!RtsShowEffects()) return;
-	RtsAddFallingPerson(x, y, dir, SPR_RTS_CIVILIAN_DYING + (look & 1) * 8 * RTS_DYING_FRAMES, RtsGetCivilianPalette(look), delay);
+	RtsAddFallingPerson(x, y, dir, SPR_RTS_CIVILIAN_DYING + RtsGetCivilianBody(look) * RTS_DYING_SPRITES, RtsGetCivilianPalette(look), delay);
 }
 
 /** Remove all effects, e.g. when another game is loaded. */
@@ -367,7 +448,8 @@ void RtsEffectsAddToViewport(const DrawPixelInfo *dpi)
 	const int r = dpi->left + dpi->width;
 	const int b = dpi->top + dpi->height;
 
-	/* Things lying on the ground sort below the soldiers standing on them; a body lies on its blood. */
+	/* Things lying on the ground sort below the soldiers standing on them; a body lies on its blood, the blood on burnt earth. */
+	static const SpriteBounds scorch_bounds{{-1, -1, -1}, {2, 2, 1}, {1, 1, 1}};
 	static const SpriteBounds flat_bounds{{-1, -1, 0}, {2, 2, 1}, {1, 1, 0}};
 	static const SpriteBounds body_bounds{{-1, -1, 1}, {2, 2, 1}, {1, 1, -1}};
 	static const SpriteBounds standing_bounds{{-1, -1, 0}, {2, 2, 10}, {1, 1, 0}};
@@ -389,16 +471,25 @@ void RtsEffectsAddToViewport(const DrawPixelInfo *dpi)
 				break;
 
 			case RtsEffectType::Explosion:
-				AddSortableSpriteToDraw(SPR_EXPLOSION_SMALL_0 + std::min<uint>(e.age / 2, RTS_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z + 2, air_bounds);
+				AddSortableSpriteToDraw(SPR_RTS_EXPLOSION + std::min<uint>(e.age / RTS_EXPLOSION_FRAME_TICKS, RTS_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z, air_bounds);
 				break;
 
 			case RtsEffectType::BigExplosion:
-				AddSortableSpriteToDraw(SPR_EXPLOSION_LARGE_0 + std::min<uint>(e.age / 3, RTS_BIG_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z + 4, air_bounds);
+				AddSortableSpriteToDraw(SPR_RTS_BIG_EXPLOSION + std::min<uint>(e.age / RTS_BIG_EXPLOSION_FRAME_TICKS, RTS_BIG_EXPLOSION_FRAMES - 1), PAL_NONE, wx, wy, e.z, air_bounds);
 				break;
 
 			case RtsEffectType::Smoke:
-				/* Rises slowly from the top of the wreck. */
-				AddSortableSpriteToDraw(SPR_SMOKE_0 + std::min<uint>(e.age / 14, RTS_SMOKE_FRAMES - 1), PAL_NONE, wx, wy, e.z + 8 + e.age / 4, air_bounds);
+				/* Rises slowly from the top of the wreck, a bit to the left or right. */
+				AddSortableSpriteToDrawShifted(SPR_RTS_SMOKE + std::min<uint>(e.age / RTS_SMOKE_FRAME_TICKS, RTS_SMOKE_FRAMES - 1), PAL_NONE, wx, wy, e.z + 12 + e.age / 3, air_bounds, { (static_cast<int>(e.variant) - 2) * e.age * RTS_ZB / 24, 0 });
+				break;
+
+			case RtsEffectType::GunFlash:
+				AddSortableSpriteToDraw(SPR_RTS_GUN_FLASH + std::min<uint>(e.age / RTS_GUN_FLASH_FRAME_TICKS, RTS_GUN_FLASH_FRAMES - 1), PAL_NONE, wx, wy, e.z + RTS_GUN_HEIGHT, air_bounds);
+				break;
+
+			case RtsEffectType::Scorch:
+				/* A house may have been built on it. */
+				if (RtsShowsScorch(e.x, e.y)) AddSortableSpriteToDraw(SPR_RTS_SCORCH + e.variant, PAL_NONE, wx, wy, e.z, scorch_bounds);
 				break;
 
 			case RtsEffectType::BloodSpurt:
@@ -440,6 +531,9 @@ void RtsEffectsDrawOverlay(const Viewport &vp)
 		Point h = to_screen(head);
 		Point tl = to_screen(tail);
 		int width = vp.zoom < ZoomLevel::Normal ? 2 : 1;
-		GfxDrawLine(tl.x, tl.y, h.x, h.y, PC_YELLOW, width);
+		/* Bright in front, darker behind. */
+		const Point middle{(tl.x + h.x) / 2, (tl.y + h.y) / 2};
+		GfxDrawLine(tl.x, tl.y, middle.x, middle.y, PC_ORANGE, width);
+		GfxDrawLine(middle.x, middle.y, h.x, h.y, PC_LIGHT_YELLOW, width);
 	}
 }

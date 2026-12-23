@@ -43,6 +43,13 @@ const RtsVehicleInfo &RtsGetVehicleInfo(RtsUnitType type);
 std::optional<RtsUnitType> RtsParseVehicle(std::string_view name);
 uint16_t RtsUnitMaxHp(RtsUnitType type);
 
+/** Ticks a wreck stays on the map (about 200 seconds). */
+static constexpr uint16_t RTS_WRECK_LIFE = 7400;
+/** A wreck burns for this many ticks (about 25 seconds). */
+static constexpr uint16_t RTS_WRECK_FIRE_TICKS = 930;
+/** Ticks per frame of the fire. */
+static constexpr uint16_t RTS_WRECK_FIRE_FRAME_TICKS = 4;
+
 /** A burnt out vehicle. Part of the game state, because soldiers take cover behind it. */
 struct RtsWreck {
 	int32_t x = 0; ///< X in RTS units.
@@ -50,13 +57,13 @@ struct RtsWreck {
 	RtsUnitType type = RtsUnitType::Tank; ///< What it was.
 	Direction direction = Direction::S; ///< Where the hull points.
 	uint16_t life = 0; ///< Ticks until it disappears.
+
+	/** @return Are there flames on it? Only a picture. */
+	inline bool IsBurning() const { return this->life > RTS_WRECK_LIFE - RTS_WRECK_FIRE_TICKS; }
 };
 
 /** The wrecks, oldest first. */
 extern std::vector<RtsWreck> _rts_wrecks;
-
-/** Ticks a wreck stays on the map (about 200 seconds). */
-static constexpr uint16_t RTS_WRECK_LIFE = 7400;
 
 bool RtsIsBehindWreck(int32_t x, int32_t y, int32_t sx, int32_t sy);
 void RtsAddWreck(const Soldier *v);

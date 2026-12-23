@@ -379,7 +379,7 @@ static const SpriteID SPR_BRIDGE_DECKS_ROAD = SPR_BRIDGE_DECKS_BASE + 18;
 
 /** OpenTTD RTS: sprites of the units, loaded from rts.grf (see src/rts/rts_sprites.h). */
 static constexpr SpriteID SPR_RTS_BASE = SPR_BRIDGE_DECKS_BASE + BRIDGE_DECKS_SPRITE_COUNT;
-static constexpr uint16_t RTS_SPRITE_COUNT = 1024; ///< Space reserved for rts.grf.
+static constexpr uint16_t RTS_SPRITE_COUNT = 4096; ///< Space reserved for rts.grf.
 
 /** From where can we start putting NewGRFs. */
 static const SpriteID SPR_NEWGRFS_BASE = SPR_RTS_BASE + RTS_SPRITE_COUNT;

@@ -35,7 +35,6 @@
 #include "../debug.h"
 #include "../company_base.h"
 #include "../company_func.h"
-#include "../effectvehicle_func.h"
 #include "../house.h"
 #include "../landscape.h"
 #include "../map_func.h"
@@ -216,10 +215,7 @@ static void RtsDamageHouse(TileIndex tile, uint damage, Owner shooter, bool deli
 		/* Ruins: rough land with smoke. */
 		SetClearGroundDensity(ruin, ClearGround::Rough, 3);
 		MarkTileDirtyByTile(ruin);
-		int x = TileX(ruin) * TILE_SIZE + TILE_SIZE / 2;
-		int y = TileY(ruin) * TILE_SIZE + TILE_SIZE / 2;
-		CreateEffectVehicleAbove(x, y, 4, EV_EXPLOSION_SMALL);
-		CreateEffectVehicleAbove(x, y, 2, EV_CRASH_SMOKE);
+		RtsAddCollapse(ruin);
 	}
 	RtsPlaySound(RtsSound::Collapse, TileX(north) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, TileY(north) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, shooter == _local_company);
 }
@@ -306,7 +302,7 @@ static void RtsDestroyVehicle(Vehicle *v)
 	uint victims = v->Crash();
 	AddTileNewsItem(GetEncodedString(STR_NEWS_RTS_VEHICLE_DESTROYED, victims),
 		v->owner == _local_company ? NewsType::Accident : NewsType::AccidentOther, v->tile);
-	CreateEffectVehicleRel(v, 4, 4, 8, EV_EXPLOSION_LARGE);
+	RtsAddImpact(RtsEffectType::BigExplosion, v->x_pos * RTS_SUBPIXELS, v->y_pos * RTS_SUBPIXELS, 0);
 	RtsPlaySound(RtsSound::BigExplosion, v->x_pos * RTS_SUBPIXELS, v->y_pos * RTS_SUBPIXELS, v->owner == _local_company);
 }
 
@@ -877,7 +873,7 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 	const Point muzzle = RtsMuzzle(s);
 	RtsAddTracer(muzzle.x, muzzle.y, ex, ey);
 	RtsPlaySound(wi.sound, s->x, s->y, own);
-	if (s->IsVehicle()) RtsAddImpact(RtsEffectType::Spark, muzzle.x, muzzle.y, 0);
+	if (s->IsVehicle()) RtsAddImpact(wi.IsExplosive() ? RtsEffectType::GunFlash : RtsEffectType::Spark, muzzle.x, muzzle.y, 0);
 	RtsCiviliansHearShot(s->x, s->y, ex, ey);
 	s->aim_dir = RtsVectorToDirection(dx, dy) == Direction::Invalid ? s->direction : RtsVectorToDirection(dx, dy);
 	s->fire_anim = 6;
