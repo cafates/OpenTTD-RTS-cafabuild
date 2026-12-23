@@ -21,6 +21,8 @@
 
 /** File name of the RTS sprites, in the baseset folder. */
 inline constexpr std::string_view RTS_GRF_FILENAME = "rts.grf";
+/** File with the sprites of destroyed roads, tracks and bridges, built by media/baseset/rts/ways.py. */
+inline constexpr std::string_view RTS_WAYS_GRF_FILENAME = "rts_ways.grf";
 
 /** Number of frames per direction of a soldier: standing, 4 walking, aiming, shooting. */
 static constexpr uint RTS_SOLDIER_FRAMES = 7;
@@ -122,6 +124,24 @@ inline uint RtsVehicleSprite(RtsUnitType type, Direction dir)
 	return (to_underlying(type) - 1) * 8 + to_underlying(dir);
 }
 
-static_assert(SPR_RTS_END <= SPR_RTS_BASE + RTS_SPRITE_COUNT);
+/** The sprites of rts_ways.grf, in the order of the file. */
+enum class RtsRuinSprite : uint8_t {
+	Crater, ///< Crater in a road, or in tracks with curves.
+	RailCraterX, ///< Crater with bent rails, along X.
+	RailCraterY, ///< Crater with bent rails, along Y.
+	Rubble, ///< What is left of a bridge on land.
+	Debris1, ///< What is left of a span of a bridge in the water.
+	Debris2, ///< The same, another span.
+	Debris3, ///< The same, another span.
+	End, ///< End marker.
+};
+
+/** Where rts_ways.grf is loaded: at the end of the reserved sprites, so rts.grf can grow. */
+static constexpr SpriteID SPR_RTS_WAYS_BASE = SPR_RTS_BASE + RTS_SPRITE_COUNT - 16;
+/** Destroyed roads, tracks and bridges (sprite 0 of the file is the sprite count). Add an #RtsRuinSprite. */
+static constexpr SpriteID SPR_RTS_RUIN = SPR_RTS_WAYS_BASE + 1;
+
+static_assert(SPR_RTS_END <= SPR_RTS_WAYS_BASE);
+static_assert(SPR_RTS_RUIN + to_underlying(RtsRuinSprite::End) <= SPR_RTS_BASE + RTS_SPRITE_COUNT);
 
 #endif /* RTS_SPRITES_H */
