@@ -32,6 +32,7 @@
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "table/strings.h"
 
@@ -336,6 +337,7 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		if (sq->bunker != RtsBuildingID::Invalid()) fire = fmt::format(", in pillbox {}", sq->bunker);
 		if (sq->enter != RtsBuildingID::Invalid()) fire = fmt::format(", going to pillbox {}", sq->enter);
 		if (sq->work != RtsBuildingID::Invalid()) fire = fmt::format(", working at building {}", sq->work);
+		if (sq->way != INVALID_TILE) fire = fmt::format(", {} way {}x{} (work {})", sq->way_repair ? "repairing" : "blowing up", TileX(sq->way), TileY(sq->way), sq->way_work);
 		static const char * const ride_names[] = { "", "going to", "waiting at", "getting in at", "riding from" };
 		if (sq->ride_state != RtsRideState::None) {
 			fire += fmt::format(", {} station {} to station {} for {}x{}", ride_names[to_underlying(sq->ride_state)], sq->ride_from, sq->ride_to,
@@ -537,6 +539,44 @@ static bool ConRtsBuild(std::span<std::string_view> argv)
 }
 
 /**
+ * Order engineers to blow up or repair a road, track or bridge, or list the damaged ones (mainly for automated tests).
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsWay(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Blow up or repair a road, track or bridge. Usage: 'rts_way demolish|repair <squad> <tile x> <tile y>'.");
+		IConsolePrint(CC_HELP, "List the damaged ones and the charges. Usage: 'rts_way'.");
+		return true;
+	}
+	if (argv.size() == 1) {
+		for (const auto &[tile, w] : _rts_ways) {
+			IConsolePrint(CC_DEFAULT, "Way {}x{}: damage {} of {}, {}, work {} of {}", TileX(tile), TileY(tile), w.damage, RtsGetWayHitPoints(tile), w.broken ? "broken" : "usable", w.work, RtsGetWayRepairWork(tile));
+		}
+		for (const RtsCharge &c : _rts_charges) IConsolePrint(CC_DEFAULT, "Charge at {}x{}: {} ticks", TileX(c.tile), TileY(c.tile), c.fuse);
+		return true;
+	}
+	if (argv.size() != 5) return false;
+
+	auto id = ParseInteger<uint32_t>(argv[2], 0);
+	if (!id.has_value() || !Squad::IsValidID(*id)) {
+		IConsolePrint(CC_ERROR, "Squad does not exist.");
+		return true;
+	}
+	TileIndex tile = ParseConsoleTile(argv[3], argv[4]);
+	if (tile == INVALID_TILE) return true;
+
+	if (argv[1] == "demolish") {
+		Command<Commands::RtsDemolish>::Post(STR_ERROR_RTS_CAN_T_BLOW_UP, SquadID(*id), tile);
+	} else if (argv[1] == "repair") {
+		Command<Commands::RtsRepairWay>::Post(STR_ERROR_RTS_CAN_T_REPAIR, SquadID(*id), tile);
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/**
  * Send a squad to a building: engineers work at it, others get into a pillbox (mainly for automated tests).
  * @copydoc IConsoleCmdProc
  */
@@ -624,5 +664,6 @@ void RtsRegisterConsoleCommands()
 	IConsole::CmdRegister("rts_buildings", ConRtsBuildings);
 	IConsole::CmdRegister("rts_build", ConRtsBuild);
 	IConsole::CmdRegister("rts_enter", ConRtsEnter);
+	IConsole::CmdRegister("rts_way", ConRtsWay);
 	IConsole::CmdRegister("rts_hire", ConRtsHire);
 }

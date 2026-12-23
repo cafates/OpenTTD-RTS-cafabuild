@@ -29,6 +29,7 @@
 #include "../object_map.h"
 #include "rts_type.h"
 #include "rts_pathfind.h"
+#include "rts_ways.h"
 
 #include <queue>
 
@@ -46,6 +47,9 @@ static constexpr uint RTS_SMOOTH_MAX_SKIP = 16;
 static constexpr int RTS_LINE_STEP = 32;
 /** Half width of the corridor that must be free along a straight line, in RTS units (3 world pixels). */
 static constexpr int RTS_LINE_MARGIN = 48;
+
+/** Extra cost of railway tiles for vehicles, see RtsTilePathCost(). */
+static constexpr uint RTS_TRACK_COST = 5;
 
 /** How a kind of unit moves. The costs must not be lower than RTS_COST_NORMAL - 1, see RtsHeuristic(). */
 struct RtsMoveInfo {
@@ -69,12 +73,13 @@ static_assert(std::size(_rts_move_info) == to_underlying(RtsUnitType::End));
  * Is this the middle of a road or railway bridge over water? Units walk on the deck there.
  * Under bridges over land they walk on the ground.
  * @param tile The tile.
- * @return \c true if units on this tile are on a bridge.
+ * @return \c true if units on this tile are on a bridge. Never on a broken one.
  */
 bool RtsIsBridgeDeck(TileIndex tile)
 {
 	if (!IsTileType(tile, TileType::Water) || !IsBridgeAbove(tile)) return false;
-	return GetTunnelBridgeTransportType(GetSouthernBridgeEnd(tile)) != TransportType::Water;
+	const TileIndex end = GetSouthernBridgeEnd(tile);
+	return GetTunnelBridgeTransportType(end) != TransportType::Water && !RtsIsWayBroken(end);
 }
 
 /**
@@ -138,7 +143,7 @@ uint RtsTileMoveCost(TileIndex tile, RtsUnitType type)
 
 		case TileType::Road:
 			if (IsRoadDepotTile(tile)) return 0;
-			cost = mi.road;
+			cost = RtsIsWayBroken(tile) ? mi.open : mi.road;
 			break;
 
 		case TileType::Station:
@@ -172,6 +177,20 @@ uint RtsTileMoveCost(TileIndex tile, RtsUnitType type)
 		cost += mi.slope;
 	}
 	return cost;
+}
+
+/**
+ * Cost of a tile for planning a path. Vehicles avoid driving along railways, where trains would ram them.
+ * @param tile The tile.
+ * @param type The kind of unit.
+ * @return The cost, or 0 if units cannot walk there.
+ */
+static uint RtsTilePathCost(TileIndex tile, RtsUnitType type)
+{
+	const uint cost = RtsTileMoveCost(tile, type);
+	if (cost == 0 || type == RtsUnitType::Infantry) return cost;
+	const bool tracks = IsTileType(tile, TileType::Railway) || (IsTileType(tile, TileType::Station) && HasStationRail(tile));
+	return tracks ? cost + RTS_TRACK_COST : cost;
 }
 
 /**
@@ -322,7 +341,7 @@ std::vector<TileIndex> RtsFindPath(TileIndex from, TileIndex to, RtsUnitType typ
 	/* Get the entry of a tile, and look at the tile when this search sees it for the first time. */
 	auto get_node = [&nodes, search, type](TileIndex tile) -> RtsNodeInfo & {
 		RtsNodeInfo &node = nodes[tile.base()];
-		if (node.search != search) node = { UINT32_MAX, tile.base(), search, ClampTo<uint8_t>(RtsTileMoveCost(tile, type)), RtsIsBridgeDeck(tile), false };
+		if (node.search != search) node = { UINT32_MAX, tile.base(), search, ClampTo<uint8_t>(RtsTilePathCost(tile, type)), RtsIsBridgeDeck(tile), false };
 		return node;
 	};
 
@@ -437,7 +456,7 @@ static bool RtsCanWalkStraight(int32_t ax, int32_t ay, int32_t bx, int32_t by, T
 			int32_t cx = px + ((corner & 1) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
 			int32_t cy = py + ((corner & 2) != 0 ? RTS_LINE_MARGIN : -RTS_LINE_MARGIN);
 			TileIndex t = RtsTileAtUnits(cx, cy);
-			uint cost = RtsTileMoveCost(t, type);
+			uint cost = RtsTilePathCost(t, type);
 			if (cost == 0) return false;
 			if (cost > max_cost && t != start_tile) return false;
 			/* On a bridge only straight ahead. */
@@ -475,10 +494,10 @@ void RtsSmoothPath(int32_t from_x, int32_t from_y, std::vector<TileIndex> &path,
 	while (i < path.size()) {
 		/* Go as far along the path as a straight line allows. */
 		size_t best = i;
-		uint max_cost = RtsTileMoveCost(path[i], type);
+		uint max_cost = RtsTilePathCost(path[i], type);
 		size_t last = std::min(path.size() - 1, i + RTS_SMOOTH_MAX_SKIP);
 		for (size_t j = i + 1; j <= last; j++) {
-			max_cost = std::max(max_cost, RtsTileMoveCost(path[j], type));
+			max_cost = std::max(max_cost, RtsTilePathCost(path[j], type));
 			auto [tx, ty] = centre(path[j]);
 			if (!RtsCanWalkStraight(cx, cy, tx, ty, cur_tile, max_cost, type)) break;
 			best = j;

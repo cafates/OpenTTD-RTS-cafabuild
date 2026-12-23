@@ -18,6 +18,7 @@
 #include "../tunnelbridge.h"
 #include "../tunnelbridge_map.h"
 #include "../depot_map.h"
+#include "../rts/rts_ways.h"
 #include "pathfinder_func.h"
 
 /**
@@ -250,6 +251,11 @@ protected:
 	 */
 	inline bool QueryNewTileTrackStatus()
 	{
+		/* OpenTTD RTS: no way over craters and broken bridges, except for a vehicle that turns around on such a tile. */
+		if (!IsWaterTT() && this->new_tile != this->old_tile && RtsIsWayBroken(this->new_tile)) {
+			this->new_td_bits.Reset();
+			return false;
+		}
 		if (IsRailTT() && IsPlainRailTile(this->new_tile)) {
 			this->new_td_bits = TrackBitsToTrackdirBits(GetTrackBits(this->new_tile));
 		} else if (IsRoadTT()) {

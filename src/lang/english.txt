@@ -6085,7 +6085,7 @@ STR_ERROR_RTS_CAN_T_DIG                                         :Can't dig a tre
 STR_ERROR_RTS_CAN_T_DIG_HERE                                    :soldiers can only dig on open ground or among trees
 STR_ERROR_RTS_ALREADY_TRENCH                                    :there is a trench here already
 STR_ERROR_RTS_CAN_T_SHOOT                                       :Can't open fire...
-STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :there is no civilian or house to shoot at here
+STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :there is nothing to shoot at here
 STR_ERROR_RTS_ARMOUR_TOO_THICK                                  :its armour is too thick for the weapons of this squad
 STR_ERROR_RTS_VEHICLES_CAN_T_DIG                                :vehicles can't dig
 STR_ERROR_RTS_CAN_T_BOARD                                       :Can't get in...
@@ -6093,6 +6093,16 @@ STR_ERROR_RTS_NO_ROOM                                           :there is no roo
 STR_ERROR_RTS_CARRIER_FULL                                      :there is a squad inside already, or on its way
 STR_ERROR_RTS_CAN_T_UNLOAD                                      :Can't let the squad out...
 STR_ERROR_RTS_CARRIER_EMPTY                                     :there is nobody inside
+STR_ERROR_RTS_WAY_BROKEN                                        :... it is destroyed. Engineers must repair it first
+STR_ERROR_RTS_CAN_T_BLOW_UP                                     :Can't blow this up...
+STR_ERROR_RTS_CAN_T_REPAIR                                      :Can't repair this...
+STR_ERROR_RTS_NO_WAY_HERE                                       :there is no road, railway or bridge here
+STR_ERROR_RTS_BROKEN_ALREADY                                    :it is destroyed already
+STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :only tanks and rocket launchers can destroy a road, railway or bridge from afar
+STR_NEWS_RTS_TRAIN_RAMS                                         :{BLACK}{VEHICLE} rams a military vehicle ({STRING}) and is damaged!
+STR_NEWS_RTS_BRIDGE_DESTROYED                                   :{BIG_FONT}{BLACK}A bridge is destroyed!{}Engineers can repair it
+STR_NEWS_RTS_RAILWAY_BROKEN                                     :{BLACK}A railway is destroyed! Engineers can repair it
+STR_NEWS_RTS_ROAD_BROKEN                                        :{BLACK}A road is destroyed! Engineers can repair it
 
 # OpenTTD RTS: military buildings and towns
 STR_RTS_BUILDING                                                :Military building
@@ -6149,6 +6159,10 @@ STR_RTS_BUILD_BARRACKS_TOOLTIP                                  :{BLACK}Trains i
 STR_RTS_BUILD_WORKSHOP_TOOLTIP                                  :{BLACK}Builds vehicles and repairs those nearby. Only near your own town; whoever captures the town gets it
 STR_RTS_BUILD_DEPOT_TOOLTIP                                     :{BLACK}Heals the squads nearby and sends them new soldiers for money. Can be built anywhere
 STR_RTS_BUILD_PILLBOX_TOOLTIP                                   :{BLACK}One squad can get in and shoot from the best cover. Can be built anywhere
+STR_RTS_BUILD_DEMOLISH                                          :{BLACK}Blow up
+STR_RTS_BUILD_DEMOLISH_TOOLTIP                                  :{BLACK}Blow up a road, railway or bridge: click on it and the engineers place a charge there. Also Shift+right click
+STR_RTS_BUILD_REPAIR                                            :{BLACK}Repair
+STR_RTS_BUILD_REPAIR_TOOLTIP                                    :{BLACK}Repair a destroyed road, railway or bridge: click on it. Also right click. Idle engineers repair what is destroyed nearby by themselves
 STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Can't build here...
 STR_ERROR_RTS_NOT_ENGINEERS                                     :only engineers can do this
 STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :this must be near one of your towns

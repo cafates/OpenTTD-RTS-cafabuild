@@ -534,6 +534,10 @@ struct RtsBuildMenuWindow : Window {
 
 	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
+		if (widget == WID_RB_DEMOLISH || widget == WID_RB_REPAIR) {
+			HandlePlacePushButton(this, widget, widget == WID_RB_DEMOLISH ? ANIMCURSOR_DEMOLISH : SPR_CURSOR_CONVERT_ROAD, HT_RECT);
+			return;
+		}
 		if (!IsInsideBS(widget, WID_RB_BUILDING, to_underlying(RtsBuildingType::End))) return;
 		if (this->IsWidgetLowered(widget)) {
 			ResetObjectToPlace();
@@ -550,7 +554,24 @@ struct RtsBuildMenuWindow : Window {
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
-		if (_rts_engineers.empty() || this->type >= RtsBuildingType::End) return;
+		if (_rts_engineers.empty()) return;
+		if (this->IsWidgetLowered(WID_RB_DEMOLISH) || this->IsWidgetLowered(WID_RB_REPAIR)) {
+			/* Bridges are above the ground: look for one below the mouse first. */
+			const Window *w = FindWindowFromPt(_cursor.pos.x, _cursor.pos.y);
+			if (w != nullptr && w->viewport != nullptr) {
+				const TileIndex way = RtsFindWayAt(*w->viewport, _cursor.pos.x, _cursor.pos.y);
+				if (way != INVALID_TILE) tile = way;
+			}
+			const bool demolish = this->IsWidgetLowered(WID_RB_DEMOLISH);
+			bool ok = false;
+			for (SquadID id : _rts_engineers) {
+				ok = demolish ? Command<Commands::RtsDemolish>::Post(STR_ERROR_RTS_CAN_T_BLOW_UP, id, tile) : Command<Commands::RtsRepairWay>::Post(STR_ERROR_RTS_CAN_T_REPAIR, id, tile);
+				if (!ok) break;
+			}
+			if (ok) ResetObjectToPlace();
+			return;
+		}
+		if (this->type >= RtsBuildingType::End) return;
 		if (!Command<Commands::RtsBuild>::Post(STR_ERROR_RTS_CAN_T_BUILD, tile, this->type, _rts_engineers.front())) return;
 		if (_rts_engineers.size() > 1) {
 			_rts_helpers.tile = tile;
@@ -578,6 +599,10 @@ static constexpr std::initializer_list<NWidgetPart> _nested_rts_build_menu_widge
 	NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RB_BUILDING + to_underlying(RtsBuildingType::Workshop)), SetFill(1, 0), SetToolTip(STR_RTS_BUILD_WORKSHOP_TOOLTIP),
 	NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RB_BUILDING + to_underlying(RtsBuildingType::Depot)), SetFill(1, 0), SetToolTip(STR_RTS_BUILD_DEPOT_TOOLTIP),
 	NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RB_BUILDING + to_underlying(RtsBuildingType::Pillbox)), SetFill(1, 0), SetToolTip(STR_RTS_BUILD_PILLBOX_TOOLTIP),
+	NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RB_DEMOLISH), SetFill(1, 0), SetStringTip(STR_RTS_BUILD_DEMOLISH, STR_RTS_BUILD_DEMOLISH_TOOLTIP),
+		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_RB_REPAIR), SetFill(1, 0), SetStringTip(STR_RTS_BUILD_REPAIR, STR_RTS_BUILD_REPAIR_TOOLTIP),
+	EndContainer(),
 };
 
 /** Window definition for the build menu. */

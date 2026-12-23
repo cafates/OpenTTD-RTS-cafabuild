@@ -397,6 +397,8 @@ enum class Commands : uint8_t {
 	RtsCancelHire, ///< cancel a unit that is waiting to be trained
 	RtsSetRally, ///< choose where new units go
 	RtsClaimTown, ///< choose the first town of a company
+	RtsDemolish, ///< order engineers to blow up a road, track or bridge
+	RtsRepairWay, ///< order engineers to repair a road, track or bridge
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

@@ -23,6 +23,7 @@
 #include "rts_cover.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 #include "rts_pathfind.h"
 #include "rts_gui.h"
 
@@ -233,12 +234,13 @@ CommandCost CmdRtsDigTrench(DoCommandFlags flags, SquadID squad_id)
 }
 
 /**
- * Order a squad to shoot at a civilian or a house on purpose. The squad walks until it can shoot.
+ * Order a squad to shoot at a civilian or a house on purpose, or at a road, track or bridge if it has explosive weapons.
+ * The squad walks until it can shoot.
  * Killing civilians this way makes the town dislike the company much more than an accident.
  * @param flags Type of operation.
  * @param squad_id The squad.
  * @param civ_id The civilian to shoot at, or CivilianID::Invalid() to shoot at a house.
- * @param tile Any tile of the house to shoot at (when no civilian is given).
+ * @param tile Any tile of the house, road, track or bridge to shoot at (when no civilian is given).
  * @return The cost of this operation or an error.
  */
 CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_id, TileIndex tile)
@@ -258,6 +260,10 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 		if (!RtsAreEnemies(sq->owner, b->GetOwner())) return CommandCost(STR_ERROR_RTS_NOT_AN_ENEMY);
 		if (!RtsCanHurtBuilding(sq, b)) return CommandCost(STR_ERROR_RTS_ARMOUR_TOO_THICK);
 		house = b->tile;
+	} else if (const TileIndex way = RtsGetWayTile(tile); way != INVALID_TILE) {
+		if (!RtsGetWeaponInfo(sq->weapon).IsExplosive()) return CommandCost(STR_ERROR_RTS_NEEDS_EXPLOSIVES);
+		if (RtsIsWayBroken(way)) return CommandCost(STR_ERROR_RTS_BROKEN_ALREADY);
+		house = way;
 	} else {
 		if (tile >= Map::Size() || !IsValidTile(tile) || !IsTileType(tile, TileType::House)) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
 		HouseID type = GetHouseType(tile);
@@ -267,7 +273,7 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 	if (flags.Test(DoCommandFlag::Execute)) {
 		RtsOnSquadOrderChanged(sq); // Old destination flag and attack marker.
 		const Civilian *c = Civilian::GetIfValid(civ_id);
-		const int32_t tx = c != nullptr ? c->x : TileX(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
+		const int32_t tx = c != nullptr ? c->x : TileX(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2; // Of a bridge: one end.
 		const int32_t ty = c != nullptr ? c->y : TileY(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2;
 		if (!RtsCanShootFromBunker(sq, tx, ty)) sq->LeaveBunker();
 		sq->ClearOrders();

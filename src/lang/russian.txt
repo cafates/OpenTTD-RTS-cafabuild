@@ -6346,7 +6346,7 @@ STR_ERROR_RTS_CAN_T_DIG                                         :Не удало
 STR_ERROR_RTS_CAN_T_DIG_HERE                                    :копать можно только на открытой земле или среди деревьев
 STR_ERROR_RTS_ALREADY_TRENCH                                    :здесь уже есть окоп
 STR_ERROR_RTS_CAN_T_SHOOT                                       :Не удалось открыть огонь...
-STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :здесь нет ни мирного жителя, ни дома
+STR_ERROR_RTS_NOTHING_TO_SHOOT_AT                               :здесь не по чему стрелять
 STR_ERROR_RTS_ARMOUR_TOO_THICK                                  :оружие этого отряда не пробьёт броню
 STR_ERROR_RTS_VEHICLES_CAN_T_DIG                                :техника не умеет копать
 STR_ERROR_RTS_CAN_T_BOARD                                       :Не удалось сесть в машину...
@@ -6354,6 +6354,16 @@ STR_ERROR_RTS_NO_ROOM                                           :для этог
 STR_ERROR_RTS_CARRIER_FULL                                      :внутри уже есть отряд, или он туда идёт
 STR_ERROR_RTS_CAN_T_UNLOAD                                      :Не удалось высадить отряд...
 STR_ERROR_RTS_CARRIER_EMPTY                                     :внутри никого нет
+STR_ERROR_RTS_WAY_BROKEN                                        :... здесь всё разрушено. Сначала это должны починить инженеры
+STR_ERROR_RTS_CAN_T_BLOW_UP                                     :Не удалось это взорвать...
+STR_ERROR_RTS_CAN_T_REPAIR                                      :Не удалось это починить...
+STR_ERROR_RTS_NO_WAY_HERE                                       :здесь нет ни дороги, ни рельсов, ни моста
+STR_ERROR_RTS_BROKEN_ALREADY                                    :это уже разрушено
+STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :разрушить дорогу, рельсы или мост издалека могут только танки и гранатомётчики
+STR_NEWS_RTS_TRAIN_RAMS                                         :{BLACK}{VEHICLE} таранит военную технику ({STRING}) и получает повреждения!
+STR_NEWS_RTS_BRIDGE_DESTROYED                                   :{BIG_FONT}{BLACK}Мост разрушен!{}Инженеры могут его починить
+STR_NEWS_RTS_RAILWAY_BROKEN                                     :{BLACK}Железная дорога разрушена! Инженеры могут её починить
+STR_NEWS_RTS_ROAD_BROKEN                                        :{BLACK}Дорога разрушена! Инженеры могут её починить
 
 # OpenTTD RTS: military buildings and towns
 STR_RTS_BUILDING                                                :Военная постройка
@@ -6410,6 +6420,10 @@ STR_RTS_BUILD_BARRACKS_TOOLTIP                                  :{BLACK}Обуч
 STR_RTS_BUILD_WORKSHOP_TOOLTIP                                  :{BLACK}Собирает технику и чинит ту, что рядом. Строится только у своего города и достаётся тому, кто город захватит
 STR_RTS_BUILD_DEPOT_TOOLTIP                                     :{BLACK}Лечит отряды рядом и за деньги присылает им новых солдат. Строится где угодно
 STR_RTS_BUILD_PILLBOX_TOOLTIP                                   :{BLACK}Внутрь помещается один отряд и стреляет из лучшего укрытия. Строится где угодно
+STR_RTS_BUILD_DEMOLISH                                          :{BLACK}Взорвать
+STR_RTS_BUILD_DEMOLISH_TOOLTIP                                  :{BLACK}Взорвать дорогу, рельсы или мост: нажмите на них, и инженеры заложат там взрывчатку. Можно и Shift + правая кнопка мыши
+STR_RTS_BUILD_REPAIR                                            :{BLACK}Починить
+STR_RTS_BUILD_REPAIR_TOOLTIP                                    :{BLACK}Починить разрушенную дорогу, рельсы или мост: нажмите на них. Можно и просто правой кнопкой мыши. Свободные инженеры сами чинят то, что разрушено рядом
 STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Здесь нельзя построить...
 STR_ERROR_RTS_NOT_ENGINEERS                                     :это умеют только инженеры
 STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :такое строится только рядом со своим городом

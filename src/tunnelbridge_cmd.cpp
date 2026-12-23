@@ -40,6 +40,8 @@
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
 
+#include "rts/rts_ways.h"
+
 #include "table/strings.h"
 #include "table/bridge_land.h"
 
@@ -1623,6 +1625,7 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 
 	TileIndex rampnorth = GetNorthernBridgeEnd(ti->tile);
 	TileIndex rampsouth = GetSouthernBridgeEnd(ti->tile);
+	if (RtsIsWayBroken(rampsouth)) return; // OpenTTD RTS: the spans lie in the water.
 	TransportType transport_type = GetTunnelBridgeTransportType(rampsouth);
 	Axis axis = GetBridgeAxis(ti->tile);
 	BridgePillarFlags pillars;

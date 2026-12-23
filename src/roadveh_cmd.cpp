@@ -40,6 +40,8 @@
 #include "roadveh_cmd.h"
 #include "road_cmd.h"
 #include "newgrf_roadstop.h"
+#include "rts/rts_traffic.h"
+#include "rts/rts_ways.h"
 
 #include "table/strings.h"
 
@@ -695,7 +697,14 @@ static RoadVehicle *RoadVehFindCloseTo(RoadVehicle *v, int x, int y, Direction d
 		return nullptr;
 	}
 
-	if (update_blocked_ctr && ++front->blocked_ctr > 1480) return nullptr;
+	/* OpenTTD RTS: in the queue behind a military vehicle everybody waits as long as it takes. */
+	const uint16_t ahead_ctr = RoadVehicle::From(rvf.best)->First()->blocked_ctr;
+	if (update_blocked_ctr && ahead_ctr > RTS_QUEUE_LAST) {
+		front->blocked_ctr = ahead_ctr - 1;
+	} else if (update_blocked_ctr && front->blocked_ctr >= RTS_QUEUE_LAST) {
+		front->blocked_ctr = 0;
+	}
+	if (update_blocked_ctr && front->blocked_ctr < RTS_QUEUE_LAST && ++front->blocked_ctr > 1480) return nullptr;
 
 	return RoadVehicle::From(rvf.best);
 }
@@ -822,6 +831,9 @@ static void RoadVehCheckOvertake(RoadVehicle *v, RoadVehicle *u)
 	/* Trams can't overtake other trams */
 	if (RoadTypeIsTram(v->roadtype)) return;
 
+	/* OpenTTD RTS: nobody gets past a military vehicle. */
+	if (u->First()->blocked_ctr > RTS_QUEUE_LAST) return;
+
 	/* Don't overtake in stations */
 	if (IsTileType(v->tile, TileType::Station) || IsTileType(u->tile, TileType::Station)) return;
 
@@ -889,6 +901,7 @@ static Trackdir RoadFindPathToDest(RoadVehicle *v, TileIndex tile, DiagDirection
 	bool path_found = true;
 
 	TrackStatus ts = GetTileTrackStatus(tile, TransportType::Road, GetRoadTramType(v->roadtype));
+	if (tile != v->tile && RtsIsWayBroken(tile)) ts.trackdirs.Reset(); // OpenTTD RTS: turn around in front of a crater or a broken bridge.
 
 	/* Replaces the given trackdir with Trackdir::Invalid when there is red signal for that trackdir. */
 	auto FilterRedSignal = [&ts](Trackdir trackdir) {
@@ -1239,7 +1252,7 @@ again:
 					case Trackdir::RvRev_NW: needed = RoadBit::SE; break;
 				}
 				if ((v->Previous() != nullptr && v->Previous()->tile == tile) ||
-						(v->IsFrontEngine() && IsNormalRoadTile(tile) && !HasRoadWorks(tile) &&
+						(v->IsFrontEngine() && IsNormalRoadTile(tile) && !HasRoadWorks(tile) && !RtsIsWayBroken(tile) &&
 							HasTileAnyRoadType(tile, v->compatible_roadtypes) &&
 							GetRoadBits(tile, RoadTramType::Tram).Test(needed))) {
 					/*
@@ -1603,6 +1616,15 @@ static bool RoadVehController(RoadVehicle *v)
 	}
 
 	v->ShowVisualEffect();
+
+	/* OpenTTD RTS: wait behind a military vehicle. */
+	if (RtsIsRoadVehicleBlocked(v)) {
+		v->cur_speed = 0;
+		v->subspeed = 0;
+		v->blocked_ctr = RTS_QUEUE_FIRST;
+		v->SetLastSpeed();
+		return true;
+	}
 
 	/* Check how far the vehicle needs to proceed */
 	int j = v->UpdateSpeed();

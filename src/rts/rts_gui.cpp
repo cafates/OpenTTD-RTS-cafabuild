@@ -30,6 +30,7 @@
 
 #include "../stdafx.h"
 #include "../command_func.h"
+#include "../bridge_map.h"
 #include "../company_base.h"
 #include "../company_func.h"
 #include "../gfx_func.h"
@@ -37,9 +38,13 @@
 #include "../map_func.h"
 #include "../openttd.h"
 #include "../palette_func.h"
+#include "../rail_map.h"
+#include "../road_map.h"
 #include "../tile_map.h"
+#include "../tilearea_type.h"
 #include "../tilehighlight_type.h"
 #include "../town.h"
+#include "../tunnelbridge_map.h"
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
@@ -53,6 +58,7 @@
 #include "rts_town.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 #include "rts_cmd.h"
 #include "rts_cover.h"
 #include "rts_pathfind.h"
@@ -161,7 +167,7 @@ static std::tuple<int, int, int> RtsAttackMarkerPos(const Squad *sq)
 }
 
 /**
- * Position of the attack marker above the civilian or house a squad was ordered to shoot at, in world pixels.
+ * Position of the attack marker above what a squad was ordered to shoot at or to blow up, in world pixels.
  * @param sq The squad.
  * @return World coordinates (x, y, ground z), or std::nullopt without such an order.
  */
@@ -183,6 +189,12 @@ static std::optional<std::tuple<int, int, int>> RtsFireMarkerPos(const Squad *sq
 		int wy = TileY(sq->fire_tile) * TILE_SIZE + TILE_SIZE / 2;
 		return std::make_tuple(wx, wy, GetSlopePixelZ(wx, wy) + 16);
 	}
+	if (const TileIndex way = sq->fire_tile != INVALID_TILE ? sq->fire_tile : sq->way; way != INVALID_TILE && !sq->way_repair && RtsGetWayTile(way) == way) {
+		const Point centre = RtsGetWayCentre(way);
+		const int wx = centre.x / RTS_SUBPIXELS;
+		const int wy = centre.y / RTS_SUBPIXELS;
+		return std::make_tuple(wx, wy, RtsIsBridgeWay(way) ? GetBridgePixelHeight(way) : RtsGroundPixelZ(wx, wy));
+	}
 	return std::nullopt;
 }
 
@@ -197,6 +209,22 @@ void RtsMarkRallyDirty(TileIndex tile)
 	int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
 	Point pt = RemapCoords(wx, wy, RtsGroundPixelZ(wx, wy));
 	MarkAllViewportsDirty(pt.x - 4 * RTS_ZB, pt.y - 14 * RTS_ZB, pt.x + 10 * RTS_ZB, pt.y + 4 * RTS_ZB);
+}
+
+/** Height of the bars of engineers and charges above the ground, in world pixels. */
+static constexpr int RTS_WAY_BAR_HEIGHT = 20;
+
+/**
+ * Redraw the bar of engineers who work on a road, track or bridge, or of their charge.
+ * @param x X in RTS units.
+ * @param y Y in RTS units.
+ */
+void RtsMarkWayBarDirty(int32_t x, int32_t y)
+{
+	const int wx = x / RTS_SUBPIXELS;
+	const int wy = y / RTS_SUBPIXELS;
+	const Point pt = RemapCoords(wx, wy, RtsGroundPixelZ(wx, wy) + RTS_WAY_BAR_HEIGHT);
+	MarkAllViewportsDirty(pt.x - 14 * RTS_ZB, pt.y - 2 * RTS_ZB, pt.x + 14 * RTS_ZB, pt.y + 4 * RTS_ZB);
 }
 
 /**
@@ -403,6 +431,49 @@ static void RtsAddBuildingsToViewport(int l, int t, int r, int b)
 }
 
 /**
+ * Add the craters and the ruins of bridges to a part of a viewport that is being drawn.
+ * @param l Left of the area, in viewport coordinates.
+ * @param t Top of the area.
+ * @param r Right of the area.
+ * @param b Bottom of the area.
+ */
+static void RtsAddRuinsToViewport(int l, int t, int r, int b)
+{
+	/* Flat boxes: craters just below the ground like the trenches, the rubble of the bridges on it. */
+	static const SpriteBounds crater_bounds{{-7, -7, -1}, {14, 14, 1}, {7, 7, 1}};
+	static const SpriteBounds rubble_bounds{{-6, -6, 0}, {12, 12, 4}, {6, 6, 0}};
+
+	auto add = [&](RtsRuinSprite sprite, TileIndex tile, const SpriteBounds &bounds) {
+		const int wx = TileX(tile) * TILE_SIZE + TILE_SIZE / 2;
+		const int wy = TileY(tile) * TILE_SIZE + TILE_SIZE / 2;
+		const int wz = RtsGroundPixelZ(wx, wy);
+		const Point pt = RemapCoords(wx, wy, wz);
+		if (pt.x + 40 * RTS_ZB < l || pt.x - 40 * RTS_ZB > r || pt.y + 24 * RTS_ZB < t || pt.y - 32 * RTS_ZB > b) return;
+		AddSortableSpriteToDraw(SPR_RTS_RUIN + to_underlying(sprite), PAL_NONE, wx, wy, wz, bounds);
+	};
+
+	for (const auto &[tile, w] : _rts_ways) {
+		if (!w.broken) continue;
+		if (!RtsIsBridgeWay(tile)) {
+			TrackBits tracks{};
+			if (IsTileType(tile, TileType::Railway)) tracks = GetTrackBits(tile);
+			if (IsLevelCrossingTile(tile)) tracks = GetCrossingRailTrack(tile);
+			RtsRuinSprite sprite = RtsRuinSprite::Crater;
+			if (tracks == Track::X) sprite = RtsRuinSprite::RailCraterX;
+			if (tracks == Track::Y) sprite = RtsRuinSprite::RailCraterY;
+			add(sprite, tile, crater_bounds);
+			continue;
+		}
+		const TileIndex end = GetOtherBridgeEnd(tile);
+		for (TileIndex t : TileArea(tile, end)) {
+			const bool water = t != tile && t != end && IsTileType(t, TileType::Water);
+			static const std::array<RtsRuinSprite, 3> debris = { RtsRuinSprite::Debris1, RtsRuinSprite::Debris2, RtsRuinSprite::Debris3 };
+			add(water ? debris[(TileX(t) + TileY(t)) % debris.size()] : RtsRuinSprite::Rubble, t, rubble_bounds);
+		}
+	}
+}
+
+/**
  * Add the RTS units to a part of a viewport that is being drawn.
  * @param dpi Area being drawn, in viewport coordinates.
  */
@@ -413,6 +484,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 	const int r = dpi->left + dpi->width;
 	const int b = dpi->top + dpi->height;
 
+	if (!_rts_ways.empty()) RtsAddRuinsToViewport(l, t, r, b);
 	if (!_rts_trenches.empty()) RtsAddTrenchesToViewport(l, t, r, b);
 	if (!_rts_wrecks.empty()) RtsAddWrecksToViewport(l, t, r, b);
 	RtsAddBuildingsToViewport(l, t, r, b);
@@ -658,6 +730,30 @@ static void RtsDrawPlaceBars(const Viewport &vp)
 }
 
 /**
+ * Draw the work of own engineers on roads, tracks and bridges, and the burning fuses of all charges.
+ * @param vp The viewport being drawn.
+ */
+static void RtsDrawWayBars(const Viewport &vp)
+{
+	if (vp.zoom > ZoomLevel::Out4x) return;
+
+	auto draw = [&vp](int32_t x, int32_t y, uint part, uint full, PixelColour colour) {
+		const int wx = x / RTS_SUBPIXELS;
+		const int wy = y / RTS_SUBPIXELS;
+		RtsDrawBar(vp, RemapCoords(wx, wy, RtsGroundPixelZ(wx, wy) + RTS_WAY_BAR_HEIGHT), 24, part, full, colour);
+	};
+	for (const Squad *sq : Squad::Iterate()) {
+		if (sq->owner != _local_company || sq->way == INVALID_TILE || sq->state != SquadState::Idle || RtsGetWayTile(sq->way) != sq->way) continue;
+		if (!sq->way_repair) {
+			if (sq->way_work > 0) draw(sq->x, sq->y, sq->way_work, RtsGetDemolitionWork(sq->way), PC_YELLOW);
+		} else if (auto it = _rts_ways.find(sq->way); it != _rts_ways.end() && it->second.work > 0) {
+			draw(sq->x, sq->y, it->second.work, RtsGetWayRepairWork(sq->way), PC_YELLOW);
+		}
+	}
+	for (const RtsCharge &charge : _rts_charges) draw(charge.x, charge.y, charge.fuse, RTS_CHARGE_FUSE, PC_RED);
+}
+
+/**
  * Draw the passengers of the carriers and the garrisons of the pillboxes of the local company: a white pip per soldier
  * above the vehicle or building.
  * @param vp The viewport being drawn.
@@ -746,6 +842,7 @@ void RtsViewportDrawOverlay(const Viewport &vp)
 	RtsEffectsDrawOverlay(vp);
 	RtsDrawTownFlags(vp);
 	RtsDrawPlaceBars(vp);
+	RtsDrawWayBars(vp);
 	if (Soldier::GetNumItems() != 0) {
 		RtsDrawHealthBars(vp);
 		RtsDrawPassengers(vp);
@@ -890,6 +987,33 @@ static TileIndex RtsFindHouseAt(const Viewport &vp, int x, int y)
 		if (IsTileType(tile, TileType::House)) return tile;
 	}
 	return INVALID_TILE;
+}
+
+/**
+ * Find a road, track or bridge under a screen position. The span of a bridge is above the ground, so it is looked for
+ * at every height above the ground where the click lands.
+ * @param vp The viewport.
+ * @param x Screen X.
+ * @param y Screen Y.
+ * @return The way, see RtsGetWayTile(), or INVALID_TILE.
+ */
+TileIndex RtsFindWayAt(const Viewport &vp, int x, int y)
+{
+	const Point ground = TranslateXYToTileCoord(vp, x, y);
+	if (ground.x < 0 || ground.y < 0) return INVALID_TILE;
+
+	const Point pt = RtsScreenToViewport(vp, x, y);
+	const int ground_z = GetSlopePixelZ(ground.x, ground.y);
+	for (int z = (_settings_game.construction.map_height_limit + 1) * static_cast<int>(TILE_HEIGHT); z > ground_z; z -= TILE_HEIGHT) {
+		const Point at = InverseRemapCoords(pt.x, pt.y + z * RTS_ZB);
+		if (at.x < 0 || at.y < 0 || at.x >= static_cast<int>(Map::MaxX() * TILE_SIZE) || at.y >= static_cast<int>(Map::MaxY() * TILE_SIZE)) continue;
+		const TileIndex tile = TileVirtXY(at.x, at.y);
+		if (!IsBridgeAbove(tile)) continue;
+		const TileIndex end = GetSouthernBridgeEnd(tile);
+		if (GetBridgePixelHeight(end) != z) continue;
+		return RtsGetWayTile(end);
+	}
+	return RtsGetWayTile(TileVirtXY(ground.x, ground.y));
 }
 
 /**
@@ -1120,10 +1244,32 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 		if (squads.empty()) return;
 	}
 
-	/* Shift: shoot at a civilian or a house on purpose. */
+	const TileIndex way = RtsFindWayAt(vp, x, y);
+	const bool broken = way != INVALID_TILE && RtsIsWayBroken(way);
+	if (way != INVALID_TILE && (_shift_pressed ? !broken : (broken && !_ctrl_pressed))) {
+		/* Shift: engineers blow up a road, track or bridge. Without: they repair a broken one. */
+		std::erase_if(squads, [&](SquadID id) {
+			if (!Squad::Get(id)->IsEngineers()) return false;
+			if (_shift_pressed) {
+				Command<Commands::RtsDemolish>::Post(STR_ERROR_RTS_CAN_T_BLOW_UP, id, way);
+			} else {
+				Command<Commands::RtsRepairWay>::Post(STR_ERROR_RTS_CAN_T_REPAIR, id, way);
+			}
+			return true;
+		});
+		if (squads.empty()) return;
+	}
+
+	/* Shift: shoot at a civilian, a house, or a road, track or bridge on purpose. */
 	if (_shift_pressed) {
 		const Civilian *civ = RtsFindCivilianAt(vp, x, y);
 		TileIndex house = civ == nullptr ? RtsFindHouseAt(vp, x, y) : INVALID_TILE;
+		if (civ == nullptr && (house == INVALID_TILE || (way != INVALID_TILE && RtsIsBridgeWay(way))) && way != INVALID_TILE) {
+			/* Squads without explosives do nothing. When nobody has any, the player is told why. */
+			auto has_explosives = [](SquadID id) { return RtsGetWeaponInfo(Squad::Get(id)->weapon).IsExplosive(); };
+			if (std::ranges::any_of(squads, has_explosives)) std::erase_if(squads, [&](SquadID id) { return !has_explosives(id); });
+			house = way;
+		}
 		if (civ != nullptr || house != INVALID_TILE) {
 			for (SquadID id : squads) {
 				Command<Commands::RtsFireAt>::Post(STR_ERROR_RTS_CAN_T_SHOOT, id, civ == nullptr ? CivilianID::Invalid() : civ->index, house);

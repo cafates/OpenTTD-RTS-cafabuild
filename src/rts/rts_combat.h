@@ -47,6 +47,8 @@ bool RtsCanHurtUnit(const Squad *sq, RtsUnitType type);
 int RtsTargetReluctance(const Squad *sq, RtsUnitType type);
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s);
 void RtsSquadFollowFireOrder(Squad *sq);
+void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, CivilianID aim_civ, const Soldier *spare);
+void RtsDestroyVehicle(Vehicle *v);
 
 /** Damage taken by a house from stray bullets. Part of the game state. */
 struct RtsHouseDamage {

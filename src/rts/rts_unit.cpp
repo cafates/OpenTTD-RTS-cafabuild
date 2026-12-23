@@ -41,7 +41,9 @@
 #include "rts_sound.h"
 #include "rts_gui.h"
 #include "rts_town.h"
+#include "rts_traffic.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "../safeguards.h"
 
@@ -84,6 +86,8 @@ static constexpr uint RTS_POSTS_FIGHT_INTERVAL = 64;
 static constexpr uint RTS_POSTS_IDLE_INTERVAL = 256;
 /** A digging soldier throws up a puff of dirt this often (in ticks); only for the picture. */
 static constexpr uint RTS_DIG_DUST_INTERVAL = 20;
+/** Engineers stand this far from the charge they place or the hole they fill (RTS units, 4 world pixels). */
+static constexpr int RTS_WAY_CIRCLE = 64;
 /** Engineers dig trenches this many times faster than other soldiers. */
 static constexpr uint RTS_ENGINEER_DIG_SPEED = 3;
 /** Step when checking that a soldier can walk straight from one point to another, in RTS units (2 world pixels). */
@@ -589,6 +593,9 @@ void Squad::ClearOrders()
 	this->board_wait = 0;
 	this->enter = RtsBuildingID::Invalid();
 	this->work = RtsBuildingID::Invalid();
+	this->way = INVALID_TILE;
+	this->way_repair = false;
+	this->way_work = 0;
 }
 
 /**
@@ -839,7 +846,10 @@ void Squad::Tick()
 	if (this->IsAboard()) return;
 	this->FollowEnterOrder();
 	if (this->IsInBunker()) return;
-	const bool working = this->FollowWorkOrder();
+	const bool at_building = this->FollowWorkOrder();
+	Point way_place{};
+	const bool at_way = !at_building && this->FollowWayOrder(way_place);
+	const bool working = at_building || at_way;
 
 	int squad_speed = 0;
 	if (this->state == SquadState::Moving) {
@@ -865,7 +875,7 @@ void Squad::Tick()
 		}
 	}
 	const bool digging = this->state == SquadState::Idle && !working && !this->dig_tiles.empty();
-	RtsBuilding *site = working ? RtsBuilding::GetIfValid(this->work) : nullptr;
+	RtsBuilding *site = at_building ? RtsBuilding::GetIfValid(this->work) : nullptr;
 
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
@@ -877,13 +887,18 @@ void Squad::Tick()
 			const Point wall = site->GetWorkSpot(this->x, this->y, s->slot, static_cast<uint>(this->soldiers.size()));
 			spot = RtsIsTileWalkable(RtsTileAt(wall.x, wall.y)) ? wall : Point{ this->x, this->y };
 		}
+		if (at_way) {
+			/* In a small circle around the charge or the hole. */
+			const Point f = RtsDirectionVector(static_cast<Direction>(s->slot * 3 % 8));
+			spot = { way_place.x + f.x * RTS_WAY_CIRCLE / 256, way_place.y + f.y * RTS_WAY_CIRCLE / 256 };
+		}
 		RtsGetDodgePoint(s, this->owner, spot);
 
 		int speed = std::max(squad_speed, RtsInfantrySpeed(s->GetTile())) + RTS_SOLDIER_CATCH_UP_SPEED;
 		s->Step(spot.x, spot.y, speed);
 		const bool in_place = s->x == spot.x && s->y == spot.y;
 		/* In its place (or stuck when the squad stopped): look where the squad looks, so all soldiers turn together. */
-		if (in_place || (!s->moving && this->state == SquadState::Idle)) s->direction = this->facing;
+		if (in_place || (!s->moving && this->state == SquadState::Idle)) s->direction = at_way ? RtsVectorToDirection(way_place.x - s->x, way_place.y - s->y) : this->facing;
 
 		if (RtsRideSoldierTick(this, s)) continue;
 
@@ -891,28 +906,33 @@ void Squad::Tick()
 
 		/* Dig when in place and nobody to shoot at. */
 		s->digging = false;
+		auto dig = [s]() {
+			s->digging = true;
+			s->anim++;
+			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
+				const Point f = RtsDirectionVector(s->direction);
+				RtsAddImpact(RtsEffectType::Dust, s->x + f.x * RTS_SUBPIXELS * 2 / 256, s->y + f.y * RTS_SUBPIXELS * 2 / 256, 0);
+			}
+		};
 		if (site != nullptr && !s->moving && !RtsSoldierHasEnemyTarget(this, s) && site->NeedsWork() &&
 				site->GetDistanceSquared(s->x, s->y) <= static_cast<int64_t>(RTS_BUILDING_REACH) * RTS_BUILDING_REACH) {
 			site->AddWork();
-			s->digging = true;
-			s->anim++;
-			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
-				const Point f = RtsDirectionVector(s->direction);
-				RtsAddImpact(RtsEffectType::Dust, s->x + f.x * RTS_SUBPIXELS * 2 / 256, s->y + f.y * RTS_SUBPIXELS * 2 / 256, 0);
-			}
+			dig();
+		}
+		if (at_way && !s->moving && !RtsSoldierHasEnemyTarget(this, s) && RtsDistanceSquared(s->x, s->y, way_place.x, way_place.y) <= static_cast<int64_t>(RTS_WAY_REACH) * RTS_WAY_REACH) {
+			this->WayWork();
+			dig();
 		}
 		if (digging && in_place && !RtsSoldierHasEnemyTarget(this, s)) {
 			RtsAddTrenchWork(s->GetTile(), this->IsEngineers() ? RTS_ENGINEER_DIG_SPEED : 1, this->dig_facing);
-			s->digging = true;
-			s->anim++;
-			if ((TimerGameTick::counter + s->index.base()) % RTS_DIG_DUST_INTERVAL == 0) {
-				const Point f = RtsDirectionVector(s->direction);
-				RtsAddImpact(RtsEffectType::Dust, s->x + f.x * RTS_SUBPIXELS * 2 / 256, s->y + f.y * RTS_SUBPIXELS * 2 / 256, 0);
-			}
+			dig();
 		}
 
 		s->UpdateDrawCache();
 	}
+
+	/* The charge is ready: light the fuse and get away. */
+	if (at_way && !this->way_repair && this->way_work >= RtsGetDemolitionWork(this->way)) this->LightFuse(way_place);
 }
 
 /**
@@ -1007,10 +1027,13 @@ void RtsGameTick()
 	_rts_path_work_start = RtsGetPathWork();
 	_rts_post_budget = RTS_POSTS_PER_TICK;
 	RtsCollectMovingVehicles();
+	RtsCollectTrains();
 	for (Squad *sq : Squad::Iterate()) {
 		sq->Tick();
 	}
 	RtsVehiclesMeetPeople();
+	RtsTrainsRamVehicles();
+	RtsWayTick();
 	RtsBuildingTick();
 	RtsRemoveDeadSoldiers();
 	RtsTownTick();
@@ -1019,6 +1042,7 @@ void RtsGameTick()
 	if (TimerGameTick::counter % Ticks::DAY_TICKS == 0) {
 		RtsCombatDailyLoop();
 		RtsTrenchDailyLoop();
+		RtsWayDailyLoop();
 		RtsRideDailyLoop();
 	}
 	RtsEffectsTick();
@@ -1034,7 +1058,7 @@ void RtsGameTick()
 uint32_t RtsSyncChecksum()
 {
 	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty() && _rts_wrecks.empty() &&
-			RtsBuilding::GetNumItems() == 0 && _rts_towns.empty()) return 0;
+			RtsBuilding::GetNumItems() == 0 && _rts_towns.empty() && _rts_ways.empty() && _rts_charges.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -1076,6 +1100,9 @@ uint32_t RtsSyncChecksum()
 		mix(sq->bunker.base());
 		mix(sq->enter.base());
 		mix(sq->work.base());
+		mix(sq->way.base());
+		mix(sq->way_repair);
+		mix(sq->way_work);
 		mix(to_underlying(sq->ride_state));
 		if (sq->ride_state != RtsRideState::None) {
 			mix(sq->ride_goal.base());
@@ -1112,7 +1139,7 @@ uint32_t RtsSyncChecksum()
 		mix(s->seat.base());
 		mix(s->seated);
 	}
-	hash = RtsRideChecksum(hash);
+	hash = RtsWayChecksum(RtsRideChecksum(hash));
 	return RtsTownChecksum(RtsBuildingChecksum(RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))))));
 }
 
@@ -1134,6 +1161,7 @@ void RtsChangeOwnership(CompanyID old_owner, CompanyID new_owner)
 		}
 	}
 	RtsTownsChangeOwnership(old_owner, new_owner);
+	RtsWaysChangeOwnership(old_owner, new_owner);
 }
 
 /** Rebuild the caches of the units after loading a game (or joining a network game). */
@@ -1164,6 +1192,7 @@ void RtsAfterLoad()
 		if (!IsValidDirection(sq->dig_facing)) sq->dig_facing = Direction::NE;
 		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
+	RtsWaysAfterLoad();
 	RtsBuildingAfterLoad();
 	RtsTownAfterLoad();
 	for (Squad *sq : Squad::Iterate()) {

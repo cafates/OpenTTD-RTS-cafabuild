@@ -43,6 +43,7 @@
 #include "../settings_type.h"
 #include "../strings_func.h"
 #include "../tile_map.h"
+#include "../train.h"
 #include "../town.h"
 #include "../tree_map.h"
 #include "../vehicle_base.h"
@@ -61,6 +62,7 @@
 #include "rts_sound.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_ways.h"
 
 #include "table/strings.h"
 
@@ -294,12 +296,14 @@ static Vehicle *RtsVehicleAt(TileIndex tile, int32_t x, int32_t y)
 }
 
 /**
- * A vehicle is destroyed by gunfire.
+ * A vehicle is destroyed by gunfire, or together with the road or track below it.
  * @param v The front of the vehicle.
  */
-static void RtsDestroyVehicle(Vehicle *v)
+void RtsDestroyVehicle(Vehicle *v)
 {
 	uint victims = v->Crash();
+	/* The wreck blocks the track, like after a collision: Crash() cleared the reservation. */
+	if (v->type == VehicleType::Train) Train::From(v)->ReserveTrackUnderConsist();
 	AddTileNewsItem(GetEncodedString(STR_NEWS_RTS_VEHICLE_DESTROYED, victims),
 		v->owner == _local_company ? NewsType::Accident : NewsType::AccidentOther, v->tile);
 	RtsAddImpact(RtsEffectType::BigExplosion, v->x_pos * RTS_SUBPIXELS, v->y_pos * RTS_SUBPIXELS, 0);
@@ -366,7 +370,17 @@ static bool RtsIsFireOrderHouse(const Squad *sq, TileIndex tile)
 }
 
 /**
- * Where to aim when a squad was ordered to shoot at a civilian or a house.
+ * Was a squad ordered to shoot at a road, track or bridge?
+ * @param sq The squad.
+ * @return \c true if so.
+ */
+static bool RtsIsFireOrderWay(const Squad *sq)
+{
+	return sq->fire_tile != INVALID_TILE && RtsGetWayTile(sq->fire_tile) == sq->fire_tile;
+}
+
+/**
+ * Where to aim when a squad was ordered to shoot at a civilian, a house, or a road, track or bridge.
  * At a building, everybody aims at the point of its walls closest to him, so a soldier next to the house can always hit it.
  * @param sq The squad.
  * @param from_x X of the soldier (or the squad) who aims, in RTS units.
@@ -387,6 +401,14 @@ static bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y
 
 	if (sq->fire_tile == INVALID_TILE) return false;
 	const TileIndex north = sq->fire_tile;
+	if (RtsIsFireOrderWay(sq)) {
+		/* A road, track or bridge. The order ends when it is broken. */
+		if (RtsIsWayBroken(north)) return false;
+		const Point pt = RtsGetWayPoint(north, from_x, from_y);
+		x = pt.x;
+		y = pt.y;
+		return true;
+	}
 	int size_x;
 	int size_y;
 	if (IsTileType(north, TileType::House)) {
@@ -675,7 +697,7 @@ bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s)
  * @param aim_civ The civilian that was shot at on purpose.
  * @param spare A vehicle that is not hurt: it was hit directly already.
  */
-static void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, CivilianID aim_civ, const Soldier *spare)
+void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, CivilianID aim_civ, const Soldier *spare)
 {
 	const int64_t radius2 = static_cast<int64_t>(radius) * radius;
 	auto damage_at = [&](int32_t px, int32_t py) -> uint {
@@ -737,6 +759,25 @@ static Point RtsMuzzle(const Soldier *s)
 	const Point hull = RtsDirectionVector(s->direction);
 	const Point turret = RtsDirectionVector(s->turret);
 	return { s->x + (hull.x * vi.turret_offset + turret.x * vi.barrel) / 256, s->y + (hull.y * vi.turret_offset + turret.y * vi.barrel) / 256 };
+}
+
+/**
+ * A shell or rocket explodes: it damages the road, track or bridge below it.
+ * @param sq The shooter's squad.
+ * @param tx X of the target in RTS units.
+ * @param ty Y of the target in RTS units.
+ * @param x X of the explosion in RTS units.
+ * @param y Y of the explosion in RTS units.
+ * @param damage The damage.
+ */
+static void RtsHitWay(const Squad *sq, int32_t tx, int32_t ty, int32_t x, int32_t y, uint damage)
+{
+	/* Close to the point the squad aims at is good enough. Shots at a bridge high above the land hit it too. */
+	if (RtsIsFireOrderWay(sq) && !Squad::IsValidID(sq->enemy) && RtsDistanceSquared(tx, ty, x, y) <= static_cast<int64_t>(RTS_TILE_UNITS) * RTS_TILE_UNITS) {
+		RtsDamageWay(sq->fire_tile, damage, sq->owner, true);
+		return;
+	}
+	RtsDamageWay(RtsTileAt(x, y), damage, sq->owner, false);
 }
 
 /**
@@ -866,6 +907,7 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 		const int32_t bx = s->x + static_cast<int32_t>(vx * blast / 1024);
 		const int32_t by = s->y + static_cast<int32_t>(vy * blast / 1024);
 		RtsExplode(bx, by, wi.splash_radius, wi.splash_damage, sq->owner, sq->fire_civ, direct);
+		RtsHitWay(sq, tx, ty, bx, by, direct == nullptr ? damage : damage / 2);
 		RtsAddImpact(RtsEffectType::Explosion, bx, by, travel);
 		RtsPlaySound(RtsSound::Explosion, bx, by, own, travel);
 	}
@@ -920,7 +962,7 @@ static bool RtsSoldierShootAtOrder(const Squad *sq, Soldier *s, const RtsWeaponI
 		return true;
 	}
 
-	RtsShoot(sq, s, ax, ay, wi, sq->fire_civ == CivilianID::Invalid());
+	RtsShoot(sq, s, ax, ay, wi, sq->fire_civ == CivilianID::Invalid() && !RtsIsFireOrderWay(sq));
 	RtsAfterShot(s->burst_left, s->cooldown, wi);
 	return true;
 }
@@ -1017,7 +1059,7 @@ void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 	int32_t ay = 0;
 	bool aiming = false;
 	bool at_people = false;
-	const bool at_solid = t != nullptr ? t->IsVehicle() || t->seated : sq->fire_civ == CivilianID::Invalid();
+	const bool at_solid = t != nullptr ? t->IsVehicle() || t->seated : sq->fire_civ == CivilianID::Invalid() && !RtsIsFireOrderWay(sq);
 	if (t != nullptr) {
 		ax = t->x;
 		ay = t->y;
@@ -1072,7 +1114,7 @@ static void RtsBlowUpVehicle(Squad *sq, const Soldier *v)
 	RtsPlaySound(RtsSound::BigExplosion, v->x, v->y, sq->owner == _local_company);
 	RtsExplode(v->x, v->y, RTS_VEHICLE_BLAST_RADIUS, RTS_VEHICLE_BLAST_DAMAGE, INVALID_OWNER, CivilianID::Invalid(), v);
 	RtsCiviliansHearShot(v->x, v->y, v->x, v->y);
-	RtsAddWreck(v);
+	if (RtsIsTileWalkable(v->GetTile())) RtsAddWreck(v); // Else it fell from a bridge.
 
 	Squad *passengers = RtsGetPassengers(sq);
 	if (passengers == nullptr) return;
@@ -1119,7 +1161,7 @@ void RtsRemoveDeadSoldiers()
 		if (sq != nullptr && s->IsVehicle()) {
 			std::erase(sq->soldiers, id);
 		} else if (sq != nullptr) {
-			RtsAddBody(s->x, s->y, s->direction, sq->owner, 0);
+			if (RtsIsTileWalkable(s->GetTile())) RtsAddBody(s->x, s->y, s->direction, sq->owner, 0); // Else he fell from a bridge.
 			std::erase(sq->soldiers, id);
 			/* Close the gap in the formation. */
 			for (uint i = 0; i < sq->soldiers.size(); i++) {

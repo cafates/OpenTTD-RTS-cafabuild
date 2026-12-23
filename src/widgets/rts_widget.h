@@ -28,6 +28,8 @@ enum RtsPlaceWidgets : WidgetID {
 
 /** Widgets of the #RtsBuildMenuWindow class. */
 enum RtsBuildMenuWidgets : WidgetID {
+	WID_RB_DEMOLISH, ///< Blow up a road, track or bridge.
+	WID_RB_REPAIR, ///< Repair a road, track or bridge.
 	WID_RB_BUILDING, ///< First of the building buttons.
 };
 

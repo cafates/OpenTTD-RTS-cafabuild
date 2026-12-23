@@ -200,6 +200,7 @@ static void LoadSpriteTables()
 
 	/* OpenTTD RTS: sprites of the units. */
 	LoadGrfFile(std::string{RTS_GRF_FILENAME}, SPR_RTS_BASE, false);
+	LoadGrfFile(std::string{RTS_WAYS_GRF_FILENAME}, SPR_RTS_WAYS_BASE, false);
 
 	/* Initialize the unicode to sprite mapping table */
 	InitializeUnicodeGlyphMap();

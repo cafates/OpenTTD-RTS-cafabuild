@@ -44,6 +44,8 @@
 #include "script/api/script_event_types.hpp"
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
+#include "rts/rts_traffic.h"
+#include "rts/rts_ways.h"
 
 #include "widgets/vehicle_widget.h"
 
@@ -2895,6 +2897,7 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 		DiagDirection exitdir = TrackdirToExitdir(res_dest.trackdir);
 		TileIndex next_tile = TileAddByDiagDir(res_dest.tile, exitdir);
 		TrackBits reachable = TrackdirBitsToTrackBits(GetTileTrackStatus(next_tile, TransportType::Rail, RoadTramType::Invalid).trackdirs) & DiagdirReachesTracks(exitdir);
+		if (RtsIsWayBroken(next_tile)) reachable.Reset(); // OpenTTD RTS
 		if (Rail90DegTurnDisallowed(GetTileRailType(res_dest.tile), GetTileRailType(next_tile))) {
 			reachable.Reset(TrackCrossesTracks(TrackdirToTrack(res_dest.trackdir)));
 		}
@@ -2997,6 +3000,7 @@ bool TryPathReserve(Train *consist, bool mark_as_stuck, bool first_tile_okay)
 	DiagDirection exitdir = TrackdirToExitdir(origin.trackdir);
 	TileIndex new_tile = TileAddByDiagDir(origin.tile, exitdir);
 	TrackBits reachable = TrackdirBitsToTrackBits(GetTileTrackStatus(new_tile, TransportType::Rail, RoadTramType::Invalid).trackdirs & DiagdirReachesTrackdirs(exitdir));
+	if (RtsIsWayBroken(new_tile)) reachable.Reset(); // OpenTTD RTS
 
 	if (Rail90DegTurnDisallowed(GetTileRailType(origin.tile), GetTileRailType(new_tile))) reachable.Reset(TrackCrossesTracks(TrackdirToTrack(origin.trackdir)));
 
@@ -3414,6 +3418,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 				/* Get the status of the tracks in the new tile and mask
 				 * away the bits that aren't reachable. */
 				TrackStatus ts = GetTileTrackStatus(gp.new_tile, TransportType::Rail, RoadTramType::Invalid, ReverseDiagDir(enterdir));
+				if (v->IsMovingFront() && RtsIsWayBroken(gp.new_tile)) ts.trackdirs.Reset(); // OpenTTD RTS: the wagons still follow a train that got over in time.
 				TrackdirBits reachable_trackdirs = DiagdirReachesTrackdirs(enterdir);
 
 				TrackdirBits trackdirbits = ts.trackdirs & reachable_trackdirs;
@@ -3993,6 +3998,7 @@ static bool TrainCheckIfLineEnds(Train *moving_front, bool reverse)
 
 	/* Determine the track status on the next tile */
 	TrackStatus ts = GetTileTrackStatus(tile, TransportType::Rail, RoadTramType::Invalid, ReverseDiagDir(dir));
+	if (RtsIsWayBroken(tile)) ts.trackdirs.Reset(); // OpenTTD RTS
 	TrackdirBits reachable_trackdirs = DiagdirReachesTrackdirs(dir);
 
 	TrackdirBits trackdirbits = ts.trackdirs & reachable_trackdirs;
@@ -4113,6 +4119,15 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 	if (consist->current_order.IsType(OT_LEAVESTATION)) {
 		consist->current_order.Free();
 		SetWindowWidgetDirty(WindowClass::VehicleView, consist->index, WID_VV_START_STOP);
+		return true;
+	}
+
+	/* OpenTTD RTS: a slow train waits for a military vehicle on the track. */
+	if (RtsIsTrainBlocked(consist)) {
+		consist->cur_speed = 0;
+		consist->subspeed = 0;
+		consist->SetLastSpeed();
+		if (consist->vehstatus.Test(VehState::Stopped)) InvalidateWindowData(WindowClass::VehicleView, consist->index);
 		return true;
 	}
 

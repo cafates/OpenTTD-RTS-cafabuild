@@ -39,6 +39,8 @@ void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
 EventState RtsHandleKeypress(uint16_t keycode);
 
 void RtsMarkRallyDirty(TileIndex tile);
+void RtsMarkWayBarDirty(int32_t x, int32_t y);
+TileIndex RtsFindWayAt(const Viewport &vp, int x, int y);
 TileIndex RtsGetMainViewportCentreTile();
 Colours RtsGetOwnerColour(Owner owner);
 PaletteID RtsGetOwnerPalette(Owner owner);
