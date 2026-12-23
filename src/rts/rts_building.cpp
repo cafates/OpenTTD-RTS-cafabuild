@@ -21,7 +21,6 @@
 #include "../core/pool_func.hpp"
 #include "../core/random_func.hpp"
 #include "../debug.h"
-#include "../effectvehicle_func.h"
 #include "../landscape.h"
 #include "../cargotype.h"
 #include "../landscape_cmd.h"
@@ -656,10 +655,7 @@ static void RtsCollapseBuilding(RtsBuilding *b)
 		if (!IsTileType(ruin, TileType::Clear)) continue;
 		SetClearGroundDensity(ruin, ClearGround::Rough, 3);
 		MarkTileDirtyByTile(ruin);
-		const int x = TileX(ruin) * TILE_SIZE + TILE_SIZE / 2;
-		const int y = TileY(ruin) * TILE_SIZE + TILE_SIZE / 2;
-		CreateEffectVehicleAbove(x, y, 4, EV_EXPLOSION_SMALL);
-		CreateEffectVehicleAbove(x, y, 2, EV_CRASH_SMOKE);
+		RtsAddCollapse(ruin);
 	}
 	RtsPlaySound(RtsSound::Collapse, TileX(area.tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, TileY(area.tile) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, owner == _local_company);
 }

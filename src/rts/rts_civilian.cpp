@@ -105,6 +105,17 @@ PaletteID RtsGetCivilianPalette(uint8_t look)
 }
 
 /**
+ * Which body of the sprites a civilian has. There are two for men and two for women; the colour of
+ * the clothes decides which one, so every civilian keeps theirs.
+ * @param look The look of the civilian.
+ * @return Number of the body, below RTS_CIVILIAN_BODIES.
+ */
+uint RtsGetCivilianBody(uint8_t look)
+{
+	return (look & 1) + (((look >> 1) ^ (look >> 2) ^ (look >> 3)) & 1) * 2;
+}
+
+/**
  * Centre of a tile in RTS units.
  * @param tile The tile.
  * @return The centre.
