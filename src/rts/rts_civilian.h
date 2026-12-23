@@ -92,5 +92,6 @@ void RtsCiviliansHouseCollapsed(std::span<const TileIndex> tiles, Owner shooter,
 uint32_t RtsCivilianChecksum(uint32_t hash);
 void RtsCivilianAfterLoad();
 PaletteID RtsGetCivilianPalette(uint8_t look);
+uint RtsGetCivilianBody(uint8_t look);
 
 #endif /* RTS_CIVILIAN_H */

@@ -6,7 +6,7 @@
  */
 
 /**
- * @file rts_effects.h Visual effects of the fighting: bullets, blood, dust, bodies.
+ * @file rts_effects.h Visual effects of the fighting: bullets, blood, dust, explosions, bodies.
  *
  * These are only pictures. They are not saved, not part of the network sync check, and
  * nothing in the game depends on them. The game loop creates them, but they live in a
@@ -31,10 +31,13 @@ enum class RtsEffectType : uint8_t {
 	Explosion, ///< A shell or rocket blows up.
 	BigExplosion, ///< A vehicle blows up.
 	Smoke, ///< Smoke rising from a wreck.
+	GunFlash, ///< Flash and smoke at the muzzle of a gun of a vehicle.
+	Scorch, ///< Burnt earth where something blew up.
 };
 
 void RtsAddTracer(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 void RtsAddImpact(RtsEffectType type, int32_t x, int32_t y, uint16_t delay);
+void RtsAddCollapse(TileIndex tile);
 void RtsAddBody(int32_t x, int32_t y, Direction dir, Owner owner, uint16_t delay);
 void RtsAddCivilianBody(int32_t x, int32_t y, Direction dir, uint8_t look, uint16_t delay);
 uint16_t RtsBulletTravelTicks(int64_t distance);

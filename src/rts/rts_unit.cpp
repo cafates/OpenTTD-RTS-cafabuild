@@ -355,8 +355,8 @@ void Soldier::UpdateDrawCache()
 		r.top = pt.y - 32 * RTS_ZB;
 		r.bottom = pt.y + 14 * RTS_ZB;
 	} else {
-		r.left = pt.x - 8 * RTS_ZB;
-		r.right = pt.x + 8 * RTS_ZB;
+		r.left = pt.x - 12 * RTS_ZB;
+		r.right = pt.x + 12 * RTS_ZB;
 		r.top = pt.y - 19 * RTS_ZB;
 		r.bottom = pt.y + 5 * RTS_ZB;
 	}

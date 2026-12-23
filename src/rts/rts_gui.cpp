@@ -333,7 +333,8 @@ static void RtsAddTrenchesToViewport(int l, int t, int r, int b)
 {
 	/* The pits appear from the middle of the trench outwards while it is dug. */
 	static const uint pit_order[RTS_TRENCH_PITS] = { 3, 4, 2, 5, 1, 6, 0, 7 };
-	/* A flat box just below the ground: under soldiers and trees. */
+	/* Flat boxes just below the ground: under soldiers and trees, all pits above all banks. */
+	static const SpriteBounds bank_bounds{{-2, -2, -2}, {4, 4, 1}, {2, 2, 2}};
 	static const SpriteBounds pit_bounds{{-2, -2, -1}, {4, 4, 1}, {2, 2, 1}};
 
 	for (const auto &[tile, trench] : _rts_trenches) {
@@ -347,6 +348,7 @@ static void RtsAddTrenchesToViewport(int l, int t, int r, int b)
 			const Point p = RtsTrenchPoint(tile, trench.facing, pit_order[i], RTS_TRENCH_PITS);
 			const int wx = p.x / RTS_SUBPIXELS;
 			const int wy = p.y / RTS_SUBPIXELS;
+			AddSortableSpriteToDraw(SPR_RTS_TRENCH_BANK, PAL_NONE, wx, wy, GetSlopePixelZ(wx, wy), bank_bounds);
 			AddSortableSpriteToDraw(SPR_RTS_TRENCH_PIT, PAL_NONE, wx, wy, GetSlopePixelZ(wx, wy), pit_bounds);
 		}
 	}
@@ -367,8 +369,15 @@ static void RtsAddWrecksToViewport(int l, int t, int r, int b)
 	for (const RtsWreck &w : _rts_wrecks) {
 		const int32_t height = RtsGroundHeight(w.x, w.y);
 		const Point pt = RtsToScreen(w.x, w.y, height);
-		if (pt.x + 22 * RTS_ZB < l || pt.x - 22 * RTS_ZB > r || pt.y + 14 * RTS_ZB < t || pt.y - 24 * RTS_ZB > b) continue;
+		if (pt.x + 22 * RTS_ZB < l || pt.x - 22 * RTS_ZB > r || pt.y + 14 * RTS_ZB < t || pt.y - 30 * RTS_ZB > b) continue;
+		StartSpriteCombine();
 		AddSortableSpriteToDraw(SPR_RTS_WRECK + RtsVehicleSprite(w.type, w.direction), PAL_NONE, w.x / RTS_SUBPIXELS, w.y / RTS_SUBPIXELS, height / RTS_SUBPIXELS, _rts_vehicle_bounds);
+		if (w.IsBurning()) {
+			/* The wrecks do not burn in step. */
+			const uint frame = (w.life / RTS_WRECK_FIRE_FRAME_TICKS + w.x / RTS_SUBPIXELS) % RTS_FIRE_FRAMES;
+			AddSortableSpriteToDraw(SPR_RTS_FIRE + RTS_FIRE_FRAMES - 1 - frame, PAL_NONE, w.x / RTS_SUBPIXELS, w.y / RTS_SUBPIXELS, height / RTS_SUBPIXELS, _rts_vehicle_bounds);
+		}
+		EndSpriteCombine();
 	}
 }
 
@@ -490,10 +499,10 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		uint frame = 0;
 		if (c->moving) {
 			frame = c->state == CivilianState::Fleeing
-				? RTS_CIVILIAN_RUN_FRAME + (c->anim / 3) % RTS_CIVILIAN_WALK_FRAMES
-				: 1 + (c->anim / 5) % RTS_CIVILIAN_WALK_FRAMES;
+				? RTS_CIVILIAN_RUN_FRAME + (c->anim * 2 / 3) % RTS_CIVILIAN_WALK_FRAMES
+				: 1 + (c->anim * 2 / 5) % RTS_CIVILIAN_WALK_FRAMES;
 		}
-		SpriteID image = SPR_RTS_CIVILIAN + ((c->IsWoman() ? 8 : 0) + to_underlying(c->direction)) * RTS_CIVILIAN_FRAMES + frame;
+		SpriteID image = SPR_RTS_CIVILIAN + (RtsGetCivilianBody(c->look) * 8 + to_underlying(c->direction)) * RTS_CIVILIAN_FRAMES + frame;
 		int wx = c->WorldX();
 		int wy = c->WorldY();
 		Point base = RemapCoords(wx, wy, c->z);
@@ -511,7 +520,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 			continue;
 		}
 
-		uint frame = s->moving ? 1 + (s->anim / 4) % RTS_SOLDIER_WALK_FRAMES : 0;
+		uint frame = s->moving ? 1 + (s->anim / 2) % RTS_SOLDIER_WALK_FRAMES : 0;
 		Direction dir = s->direction;
 		if (s->fire_anim > 0) {
 			/* Shooting: flash first, then aiming for a moment. */
@@ -520,7 +529,7 @@ void RtsViewportAddUnits(const DrawPixelInfo *dpi)
 		}
 		SpriteID image = SPR_RTS_SOLDIER + (to_underlying(sq->weapon) * 8 + to_underlying(dir)) * RTS_SOLDIER_FRAMES + frame;
 		if (s->digging && s->fire_anim == 0) {
-			image = SPR_RTS_DIGGER + to_underlying(dir) * RTS_DIGGER_FRAMES + (s->anim / 10) % RTS_DIGGER_FRAMES;
+			image = SPR_RTS_DIGGER + to_underlying(dir) * RTS_DIGGER_FRAMES + (s->anim / 7) % RTS_DIGGER_FRAMES;
 		}
 		PaletteID pal = RtsGetOwnerPalette(sq->owner);
 		int wx = s->WorldX();

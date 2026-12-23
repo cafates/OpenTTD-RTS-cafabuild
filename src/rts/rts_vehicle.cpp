@@ -534,7 +534,7 @@ static void RtsMarkWreckDirty(const RtsWreck &w)
 {
 	const Point pt = RtsToScreen(w.x, w.y, RtsGroundHeight(w.x, w.y));
 	constexpr int zb = static_cast<int>(ZOOM_BASE);
-	MarkAllViewportsDirty(pt.x - 22 * zb, pt.y - 24 * zb, pt.x + 22 * zb, pt.y + 14 * zb);
+	MarkAllViewportsDirty(pt.x - 22 * zb, pt.y - 30 * zb, pt.x + 22 * zb, pt.y + 14 * zb);
 }
 
 /**
@@ -556,7 +556,10 @@ void RtsWreckTick()
 {
 	for (size_t i = 0; i < _rts_wrecks.size(); i++) {
 		RtsWreck &w = _rts_wrecks[i];
+		const bool burning = w.IsBurning();
 		if (w.life > 0) w.life--;
+		if (burning && w.life % RTS_WRECK_FIRE_FRAME_TICKS == 0) RtsMarkWreckDirty(w);
+		if (burning && !w.IsBurning()) RtsMarkWreckDirty(w);
 		if (w.life > RTS_WRECK_LIFE - RTS_WRECK_SMOKE_TICKS && w.life % RTS_WRECK_SMOKE_INTERVAL == 0) {
 			RtsAddImpact(RtsEffectType::Smoke, w.x, w.y, 0);
 		}
