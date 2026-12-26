@@ -38,6 +38,7 @@
 #include "roadveh_cmd.h"
 #include "train_cmd.h"
 #include "ship_cmd.h"
+#include "rts/rts_train.h"
 #include <charconv>
 
 #include "widgets/vehicle_widget.h"
@@ -258,6 +259,7 @@ CommandCost CmdSellVehicle(DoCommandFlags flags, VehicleID v_id, bool sell_chain
 	if (ret.Failed()) return ret;
 
 	if (front->vehstatus.Test(VehState::Crashed)) return CommandCost(STR_ERROR_VEHICLE_IS_DESTROYED);
+	if (RtsIsArmouredCar(front)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	if (!front->IsStoppedInDepot()) return CommandCost(STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT + to_underlying(front->type));
 
@@ -513,6 +515,7 @@ std::tuple<CommandCost, uint, uint16_t, CargoArray> CmdRefitVehicle(DoCommandFla
 
 	CommandCost ret = CheckOwnership(front->owner);
 	if (ret.Failed()) return { ret, 0, 0, {} };
+	if (RtsIsArmouredCar(front)) return { CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS), 0, 0, {} }; // OpenTTD RTS
 
 	bool free_wagon = v->type == VehicleType::Train && Train::From(front)->IsFreeWagon(); // used by autoreplace/renew
 
@@ -594,6 +597,7 @@ CommandCost CmdStartStopVehicle(DoCommandFlags flags, VehicleID veh_id, bool eva
 	if (ret.Failed()) return ret;
 
 	if (v->vehstatus.Test(VehState::Crashed)) return CommandCost(STR_ERROR_VEHICLE_IS_DESTROYED);
+	if (RtsIsArmouredCar(v)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	switch (v->type) {
 		case VehicleType::Train:
@@ -858,6 +862,7 @@ std::tuple<CommandCost, VehicleID> CmdCloneVehicle(DoCommandFlags flags, TileInd
 
 	CommandCost ret = CheckOwnership(v->owner);
 	if (ret.Failed()) return { ret, VehicleID::Invalid() };
+	if (RtsIsArmouredCar(v)) return { CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS), VehicleID::Invalid() }; // OpenTTD RTS
 
 	/* Crashed trains can only be cloned before cleanup begins. */
 	if (v->type == VehicleType::Train && (!v->IsFrontEngine() || Train::From(v)->crash_anim_pos >= 4400)) return { CommandCost(STR_ERROR_VEHICLE_IS_DESTROYED), VehicleID::Invalid() };
@@ -1074,6 +1079,7 @@ CommandCost CmdSendVehicleToDepot(DoCommandFlags flags, VehicleID veh_id, DepotC
 	Vehicle *v = Vehicle::GetIfValid(veh_id);
 	if (v == nullptr || !IsCompanyBuildableVehicleType(v)) return CMD_ERROR;
 	if (!v->IsPrimaryVehicle()) return CMD_ERROR;
+	if (RtsIsArmouredCar(v)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	return v->SendToDepot(flags, depot_cmd);
 }

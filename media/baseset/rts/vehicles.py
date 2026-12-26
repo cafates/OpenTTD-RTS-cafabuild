@@ -202,11 +202,97 @@ def spg(raised):
     return faces
 
 
-VEHICLES = ['tank', 'car', 'apc', 'gun', 'spg']
+def rail_wheels(spots, radius=1.15):
+    """The wheels of a rail car behind its armour skirts, and the couplings."""
+    faces = []
+    for f in spots:
+        faces += both(lambda s, f=f: cylinder('wheel', 'r', (f, radius), radius, *sorted((s * 1.8, s * 2.5)), 8, 'steel'))
+    faces += box('dark', -4.0, 4.0, -0.35, 0.35, 1.3, 1.9)
+    faces += box('dark', -3.6, 3.6, -2.2, 2.2, 1.2, 2.0)
+    return faces
+
+
+def skirt(f0, f1, side):
+    """The lower armour that hides most of the wheels."""
+    return both(lambda s: box('dull', f0, f1, *sorted((s * (side - 0.4), s * side)), 1.0, 2.6))
+
+
+def train_engine():
+    """The locomotive: a boiler in an armoured box, funnel and dome, the cab with slits behind."""
+    faces = rail_wheels((-2.5, -0.8, 0.9, 2.6)) + skirt(-3.6, 3.7, 2.9)
+    faces += box('dull', -3.8, 3.8, -2.9, 2.9, 2.6, 3.4)
+    faces += box('paint', -1.6, 3.7, -2.3, 2.3, 3.4, 6.4, (0.5, 0, 0.8))                   # the box around the boiler
+    faces += box('paint', -3.8, -1.4, -2.8, 2.8, 3.4, 7.8, (0.1, 0.1, 0.5), 'light')       # cab
+    faces += cylinder('gun', 'z', (2.5, 0), 0.75, 6.3, 8.6, 8, 'dark')                     # funnel
+    faces += loft('steel', circle(0.6, 0, 0.8, 8), 6.3, 7.4, 0.6)                          # dome
+    faces += both(lambda s: [('dark', [(-3.2, s * 2.82, 5.8), (-2.0, s * 2.82, 5.8), (-2.0, s * 2.7, 6.3), (-3.2, s * 2.7, 6.3)])])
+    faces += both(lambda s: box('lamp', 3.7, 4.0, s * 1.8 - 0.4, s * 1.8 + 0.4, 3.5, 4.2))
+    return faces
+
+
+def train_gun():
+    """A low armoured car, open space for the turret with the howitzer in the middle."""
+    faces = rail_wheels((-2.5, -1.0, 1.0, 2.5)) + skirt(-3.6, 3.6, 3.0)
+    faces += box('dull', -3.8, 3.8, -3.0, 3.0, 2.6, 3.2)
+    faces += box('paint', -3.7, 3.7, -2.9, 2.9, 3.2, 5.2, (0.7, 0.7, 0.6))
+    faces += both(lambda s: [('dark', [(f, s * 2.72, 4.2), (f + 0.9, s * 2.72, 4.2), (f + 0.9, s * 2.62, 4.6), (f, s * 2.62, 4.6)]) for f in (-2.7, 1.8)])
+    faces += cylinder('ring', 'z', (0, 0), 2.6, 5.2, 5.3, 12)
+    return faces
+
+
+def train_gun_turret():
+    """A round turret with the barrel up."""
+    slope = math.tan(math.radians(20))
+    faces = loft('light', circle(-0.1, 0, 2.4, 10), 5.3, 7.7, 0.8)
+    barrel = cylinder('gun', 'f', (0, 6.2), 0.55, 1.2, 6.8, 8) + cylinder('gun', 'f', (0, 6.2), 0.8, 6.6, 8.0, 8, 'dark')
+    barrel += box('dull', 1.0, 2.9, -0.8, 0.8, 5.5, 7.0)
+    faces += [(m, [(f, r, z + max(0, f - 1) * slope) for f, r, z in face]) for m, face in barrel]
+    faces += cylinder('steel', 'z', (-1.0, 0.8), 0.6, 7.6, 8.1, 8)
+    return faces
+
+
+def train_mg():
+    """A tall armoured car with slits, and a small turret with two machine guns."""
+    faces = rail_wheels((-2.5, 2.5)) + skirt(-3.6, 3.6, 2.9)
+    faces += box('dull', -3.8, 3.8, -2.9, 2.9, 2.6, 3.4)
+    faces += box('paint', -3.7, 3.7, -2.8, 2.8, 3.4, 6.2, (0.3, 0.3, 0.5))
+    faces += both(lambda s: [('dark', [(f, s * 2.62, 4.7), (f + 1.0, s * 2.62, 4.7), (f + 1.0, s * 2.52, 5.2), (f, s * 2.52, 5.2)]) for f in (-3.0, -0.5, 2.0)])
+    faces += both(lambda s: cylinder('gun', 'r', (-1.4, 4.9), 0.25, *sorted((s * 2.5, s * 3.7)), 6))
+    faces += cylinder('ring', 'z', (0, 0), 1.9, 6.2, 6.3, 10)
+    return faces
+
+
+def train_mg_turret():
+    faces = loft('light', circle(0, 0, 1.7, 8), 6.3, 7.8, 0.8)
+    faces += both(lambda s: cylinder('gun', 'f', (s * 0.5, 7.0), 0.28, 1.2, 4.8, 6))
+    faces += cylinder('steel', 'z', (-0.3, 0), 0.6, 7.8, 8.1, 8)
+    return faces
+
+
+def train_troops():
+    """A tall car with doors and slits for a squad."""
+    faces = rail_wheels((-2.5, 2.5)) + skirt(-3.6, 3.6, 2.9)
+    faces += box('dull', -3.8, 3.8, -2.9, 2.9, 2.6, 3.2)
+    faces += box('paint', -3.7, 3.7, -2.8, 2.8, 3.2, 6.8, (0.1, 0.1, 0.3))
+    faces += box('dull', -3.4, 3.4, -2.2, 2.2, 6.8, 7.4, (0.3, 0.3, 0.6))                  # roof
+    faces += both(lambda s: [('light', [(-0.9, s * 2.86, 3.3), (0.9, s * 2.86, 3.3), (0.9, s * 2.62, 6.3), (-0.9, s * 2.62, 6.3)])])     # doors
+    faces += both(lambda s: [('dark', [(f, s * 2.7, 5.1), (f + 1.1, s * 2.7, 5.1), (f + 1.1, s * 2.62, 5.6), (f, s * 2.62, 5.6)]) for f in (-3.0, 1.8)])
+    faces += both(lambda s: box('box', *sorted((s * 1.0, s * 2.2)), -0.7, 0.7, 7.4, 7.7))  # hatches
+    return faces
+
+
+VEHICLES = ['tank', 'car', 'apc', 'gun', 'spg', 'train', 'traingun', 'trainmg', 'traintroops']
+# The cars of a train. Diagonal tracks are sqrt(2) times as long as the game thinks, so the cars are longer there.
+RAIL_CARS = ('train', 'traingun', 'trainmg', 'traintroops')
+RAIL_STRETCH = 1.36
+# Next to the tanks the cars must look big and heavy, but their length is given.
+RAIL_WIDTH, RAIL_HEIGHT = 1.12, 1.28
 # The guns have no turret: the first picture shows them on the way, the second one ready to fire.
 GUNS = ('gun', 'spg')
-HULLS = {'tank': tank_hull, 'car': car_hull, 'apc': apc_hull, 'gun': gun_travelling, 'spg': lambda: spg(4)}
-TURRETS = {'tank': tank_turret, 'car': car_turret, 'apc': apc_turret, 'gun': gun_deployed, 'spg': lambda: spg(24)}
+HULLS = {'tank': tank_hull, 'car': car_hull, 'apc': apc_hull, 'gun': gun_travelling, 'spg': lambda: spg(4),
+         'train': train_engine, 'traingun': train_gun, 'trainmg': train_mg, 'traintroops': train_troops}
+TURRETS = {'tank': tank_turret, 'car': car_turret, 'apc': apc_turret, 'gun': gun_deployed, 'spg': lambda: spg(24),
+           'traingun': train_gun_turret, 'trainmg': train_mg_turret}         # the others have no turret
 TURRET_OFFSETS = {'tank': 0, 'car': 0, 'apc': 2.5}          # RtsVehicleInfo::turret_offset / 16
 
 
@@ -224,15 +310,26 @@ def wreck(name):
         return burnt([(m, [(f, r, max(0, z * 0.85 + r * 0.22 - max(0, f) * 0.3)) for f, r, z in face]) for m, face in howitzer(3)])
     if name in GUNS:
         return burnt(spg(-5))
+    if name in RAIL_CARS and name not in TURRETS:
+        return burnt([(m, [(f, r, z * 0.92 + r * 0.06) for f, r, z in face]) for m, face in HULLS[name]()])
     turret = [(m, [(f, r, z - 0.5 - max(0, f) * 0.13 + r * 0.12) for f, r, z in face]) for m, face in TURRETS[name]()]
-    return burnt(HULLS[name]() + moved(turned(turret, 40), TURRET_OFFSETS[name]))
+    return burnt(HULLS[name]() + moved(turned(turret, 40), TURRET_OFFSETS.get(name, 0)))
 
 
 def draw_vehicles():
-    """All vehicle sprites: hulls, turrets and wrecks, each for 5 vehicles x 8 directions."""
+    """All vehicle sprites: hulls, turrets and wrecks, each for 9 vehicles x 8 directions."""
     sprites = []
-    for group in ({n: HULLS[n]() for n in VEHICLES}, {n: TURRETS[n]() for n in VEHICLES}, {n: wreck(n) for n in VEHICLES}):
+    hulls = {n: HULLS[n]() for n in VEHICLES}
+    turrets = {n: TURRETS[n]() for n in VEHICLES if n in TURRETS}
+    for group in (hulls, turrets, {n: wreck(n) for n in VEHICLES}):
         for name in VEHICLES:
             for direction in range(8):
-                sprites.append(crop(render(group[name], direction, SIZE, ORIGIN, coverage=0.4), ORIGIN))
+                if name not in group:
+                    sprites.append(([[0]], 0, 0))
+                    continue
+                faces = group[name]
+                if name in RAIL_CARS:
+                    stretch = RAIL_STRETCH if group is not turrets and direction % 2 == 0 else 1
+                    faces = [(m, [(f * stretch, r * RAIL_WIDTH, z * RAIL_HEIGHT) for f, r, z in face]) for m, face in faces]
+                sprites.append(crop(render(faces, direction, SIZE, ORIGIN, coverage=0.4), ORIGIN))
     return sprites

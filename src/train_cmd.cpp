@@ -45,6 +45,7 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_game_economy.h"
 #include "rts/rts_traffic.h"
+#include "rts/rts_train.h"
 #include "rts/rts_ways.h"
 
 #include "widgets/vehicle_widget.h"
@@ -202,7 +203,7 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 			}
 		}
 
-		uint16_t new_cap = e_u->DetermineCapacity(u);
+		uint16_t new_cap = RtsIsArmouredCar(u) ? 0 : e_u->DetermineCapacity(u); // OpenTTD RTS
 		if (allowed_changes.Test(ConsistChangeFlag::Capacity)) {
 			/* Update vehicle capacity. */
 			if (u->cargo.TotalCount() > new_cap) u->cargo.Truncate(u->cargo.TotalCount() - new_cap);
@@ -229,6 +230,7 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 		}
 		if (veh_len == CALLBACK_FAILED) veh_len = rvi_u->shorten_factor;
 		veh_len = VEHICLE_LENGTH - Clamp(veh_len, 0, VEHICLE_LENGTH - 1);
+		if (RtsIsArmouredCar(u)) veh_len = VEHICLE_LENGTH; // OpenTTD RTS
 
 		if (allowed_changes.Test(ConsistChangeFlag::Length)) {
 			/* Update vehicle length. */
@@ -244,6 +246,7 @@ void Train::ConsistChanged(ConsistChangeFlags allowed_changes)
 	}
 
 	/* store consist weight/max speed in cache */
+	if (RtsIsArmouredCar(this)) max_speed = RTS_TRAIN_SPEED; // OpenTTD RTS
 	this->vcache.cached_max_speed = max_speed;
 	this->tcache.cached_tilt = train_can_tilt;
 	this->tcache.cached_curve_speed_mod = min_curve_speed_mod;
@@ -448,7 +451,7 @@ int Train::GetCurrentMaxSpeed() const
 		max_speed = std::min<int>(max_speed, BACKWARDS_NO_CAB_SPEED_LIMIT);
 	}
 
-	return std::min<int>(max_speed, this->gcache.cached_max_track_speed);
+	return RtsLimitTrainSpeed(this, std::min<int>(max_speed, this->gcache.cached_max_track_speed)); // OpenTTD RTS
 }
 
 /** Update acceleration of the train from the cached power and weight. */
@@ -523,6 +526,12 @@ static SpriteID GetDefaultTrainSprite(uint8_t spritenum, Direction direction)
 void Train::GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const
 {
 	uint8_t spritenum = this->spritenum;
+
+	/* OpenTTD RTS */
+	if (RtsIsArmouredCar(this)) {
+		RtsGetCarImage(this, direction, result);
+		return;
+	}
 
 	if (this->flags.Test(VehicleRailFlag::Flipped)) direction = ReverseDir(direction);
 
@@ -1278,6 +1287,7 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 
 	/* Do not allow moving crashed vehicles inside the depot, it is likely to cause asserts later */
 	if (src->vehstatus.Test(VehState::Crashed)) return CMD_ERROR;
+	if (RtsIsArmouredCar(src)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	/* if nothing is selected as destination, try and find a matching vehicle to drag to. */
 	Train *dst;
@@ -1292,6 +1302,7 @@ CommandCost CmdMoveRailVehicle(DoCommandFlags flags, VehicleID src_veh, VehicleI
 
 		/* Do not allow appending to crashed vehicles, too */
 		if (dst->vehstatus.Test(VehState::Crashed)) return CMD_ERROR;
+		if (RtsIsArmouredCar(dst)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 	}
 
 	/* if an articulated part is being handled, deal with its parent vehicle */
@@ -1609,6 +1620,7 @@ void Train::UpdateDeltaXY()
  */
 static void MarkTrainAsStuck(Train *consist)
 {
+	if (RtsIsArmouredCar(consist)) return; // OpenTTD RTS
 	if (!consist->flags.Test(VehicleRailFlag::Stuck)) {
 		/* It is the first time the problem occurred, set the "train stuck" flag. */
 		consist->flags.Set(VehicleRailFlag::Stuck);
@@ -2041,7 +2053,7 @@ static void ReverseTrainDirection(Train *consist)
 	}
 
 	/* Clear path reservation in front if train is not stuck. */
-	if (!consist->flags.Test(VehicleRailFlag::Stuck)) FreeTrainTrackReservation(consist);
+	if (!consist->flags.Test(VehicleRailFlag::Stuck) && !RtsIsArmouredCar(consist)) FreeTrainTrackReservation(consist); // OpenTTD RTS: armoured trains do not reserve anything.
 
 	/* Check if we were approaching a rail/road-crossing */
 	TileIndex crossing = TrainApproachingCrossingTile(moving_front);
@@ -2140,6 +2152,7 @@ CommandCost CmdReverseTrainDirection(DoCommandFlags flags, VehicleID veh_id, boo
 
 	CommandCost ret = CheckOwnership(v->owner);
 	if (ret.Failed()) return ret;
+	if (RtsIsArmouredCar(v)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	if (reverse_single_veh) {
 		/* turn a single unit around */
@@ -2236,6 +2249,7 @@ CommandCost CmdForceTrainProceed(DoCommandFlags flags, VehicleID veh_id)
 
 	CommandCost ret = CheckOwnership(t->owner);
 	if (ret.Failed()) return ret;
+	if (RtsIsArmouredCar(t)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 
 	if (flags.Test(DoCommandFlag::Execute)) {
@@ -2299,6 +2313,7 @@ static void CheckNextTrainTile(Train *consist)
 
 	/* Exit if we are inside a depot. */
 	if (moving_front->track == Track::Depot) return;
+	if (RtsIsArmouredCar(consist)) return; // OpenTTD RTS
 
 	switch (consist->current_order.GetType()) {
 		/* Exit if we reached our destination depot. */
@@ -2371,7 +2386,9 @@ static bool CheckTrainStayInDepot(Train *v)
 
 	SigSegState seg_state;
 
-	if (v->force_proceed == TFP_NONE) {
+	if (RtsIsTrackOccupied(v)) return true; // OpenTTD RTS
+
+	if (v->force_proceed == TFP_NONE && !RtsIsArmouredCar(v)) { // OpenTTD RTS: armoured trains do not care about signals.
 		/* force proceed was not pressed */
 		if (++v->wait_counter < 37) {
 			SetWindowClassesDirty(WindowClass::TrainList);
@@ -2787,6 +2804,7 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 	assert(tracks == (tracks & TRACK_BIT_ALL));
 
 	if (got_reservation != nullptr) *got_reservation = false;
+	if (RtsIsArmouredCar(consist)) return RtsChooseTrainTrack(consist, tile, enterdir, tracks); // OpenTTD RTS
 
 	/* Don't use tracks here as the setting to forbid 90 deg turns might have been switched between reservation and now. */
 	TrackBits res_tracks = GetReservedTrackbits(tile) & DiagdirReachesTracks(enterdir);
@@ -2955,6 +2973,7 @@ static Track ChooseTrainTrack(Train *consist, TileIndex tile, DiagDirection ente
 bool TryPathReserve(Train *consist, bool mark_as_stuck, bool first_tile_okay)
 {
 	assert(consist->IsFrontEngine());
+	if (RtsIsArmouredCar(consist)) return true; // OpenTTD RTS
 
 	const Train *moving_front = consist->GetMovingFront();
 
@@ -3218,7 +3237,7 @@ uint Train::Crash(bool flooded)
 
 		/* Remove the reserved path in front of the train if it is not stuck.
 		 * Also clear all reserved tracks the train is currently on. */
-		if (!this->flags.Test(VehicleRailFlag::Stuck)) FreeTrainTrackReservation(this);
+		if (!this->flags.Test(VehicleRailFlag::Stuck) && !RtsIsArmouredCar(this)) FreeTrainTrackReservation(this); // OpenTTD RTS
 		for (const Train *v = this; v != nullptr; v = v->Next()) {
 			ClearPathReservation(v, v->tile, v->GetVehicleTrackdir());
 			if (IsTileType(v->tile, TileType::TunnelBridge)) {
@@ -3461,7 +3480,7 @@ bool TrainController(Train *v, Vehicle *nomove, bool reverse)
 					}
 
 					/* Check if it's a red signal and that force proceed is not clicked. */
-					if (red_signals.Any(chosen_track) && first->force_proceed == TFP_NONE) {
+					if (red_signals.Any(chosen_track) && first->force_proceed == TFP_NONE && !RtsIsArmouredCar(first)) { // OpenTTD RTS
 						/* In front of a red signal */
 						Trackdir i = FindFirstTrackdir(trackdirbits);
 
@@ -4018,7 +4037,7 @@ static bool TrainCheckIfLineEnds(Train *moving_front, bool reverse)
 	}
 
 	/* approaching red signal */
-	if (trackdirbits.Any(red_signals)) return TrainApproachingLineEnd(moving_front, true, reverse);
+	if (trackdirbits.Any(red_signals) && !RtsIsArmouredCar(consist)) return TrainApproachingLineEnd(moving_front, true, reverse);
 
 	/* approaching a rail/road crossing? then make it red */
 	if (IsLevelCrossingTile(tile)) MaybeBarCrossingWithSound(tile);
@@ -4055,7 +4074,7 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 	if (consist->vehstatus.Test(VehState::Stopped) && consist->cur_speed == 0) return true;
 
 	bool valid_order = !consist->current_order.IsType(OT_NOTHING) && consist->current_order.GetType() != OT_CONDITIONAL;
-	if (ProcessOrders(consist) && CheckReverseTrain(consist)) {
+	if (!RtsIsArmouredCar(consist) && ProcessOrders(consist) && CheckReverseTrain(consist)) { // OpenTTD RTS
 		consist->wait_counter = 0;
 		consist->cur_speed = 0;
 		consist->subspeed = 0;
@@ -4122,8 +4141,8 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 		return true;
 	}
 
-	/* OpenTTD RTS: a slow train waits for a military vehicle on the track. */
-	if (RtsIsTrainBlocked(consist)) {
+	/* OpenTTD RTS: a slow train waits for a military vehicle on the track, and every train for an armoured train. */
+	if (RtsIsTrainBlocked(consist) || RtsIsTrackOccupied(consist)) {
 		consist->cur_speed = 0;
 		consist->subspeed = 0;
 		consist->SetLastSpeed();
@@ -4145,14 +4164,14 @@ static bool TrainLocoHandler(Train *consist, bool mode)
 	if (j < adv_spd) {
 		/* if the vehicle has speed 0, update the last_speed field. */
 		if (consist->cur_speed == 0) consist->SetLastSpeed();
-	} else if (!TrainCheckIfLineEnds(moving_front)) {
+	} else if (!TrainCheckIfLineEnds(moving_front, !RtsIsArmouredCar(consist))) { // OpenTTD RTS: armoured trains only reverse on their own account.
 		/* Train reversed, discard any further motion, to prevent uncommanded movement in the reverse direction. */
 		j = 0;
 	} else {
 		/* Loop until the train has finished moving. */
 		for (;;) {
 			j -= adv_spd;
-			TrainController(moving_front, nullptr);
+			TrainController(moving_front, nullptr, !RtsIsArmouredCar(consist)); // OpenTTD RTS
 			moving_front = moving_front->GetMovingFront();
 			/* Don't continue to move if the train crashed. */
 			if (CheckTrainCollision(moving_front)) break;
@@ -4191,6 +4210,7 @@ static bool TrainLocoHandler(Train *consist, bool mode)
  */
 Money Train::GetRunningCost() const
 {
+	if (RtsIsArmouredCar(this)) return 0; // OpenTTD RTS: it only costs the upkeep of the army.
 	Money cost = 0;
 	const Train *v = this;
 

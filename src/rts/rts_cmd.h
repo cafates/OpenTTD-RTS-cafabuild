@@ -47,6 +47,7 @@ CommandCost CmdRtsSetRally(DoCommandFlags flags, RtsBuildingID building_id, Town
 CommandCost CmdRtsClaimTown(DoCommandFlags flags, TownID town_id);
 CommandCost CmdRtsDemolish(DoCommandFlags flags, SquadID squad_id, TileIndex tile);
 CommandCost CmdRtsRepairWay(DoCommandFlags flags, SquadID squad_id, TileIndex tile);
+CommandCost CmdRtsBuyTrain(DoCommandFlags flags, TileIndex depot, uint32_t cars);
 
 DEF_CMD_TRAIT(Commands::RtsSpawnSquad, CmdRtsSpawnSquad, {}, CommandType::VehicleConstruction)
 DEF_CMD_TRAIT(Commands::RtsMoveSquad, CmdRtsMoveSquad, CommandFlag::NoEst, CommandType::VehicleManagement)
@@ -66,6 +67,7 @@ DEF_CMD_TRAIT(Commands::RtsSetRally, CmdRtsSetRally, CommandFlag::NoEst, Command
 DEF_CMD_TRAIT(Commands::RtsClaimTown, CmdRtsClaimTown, CommandFlag::NoEst, CommandType::OtherManagement)
 DEF_CMD_TRAIT(Commands::RtsDemolish, CmdRtsDemolish, CommandFlag::NoEst, CommandType::VehicleManagement)
 DEF_CMD_TRAIT(Commands::RtsRepairWay, CmdRtsRepairWay, CommandFlag::NoEst, CommandType::VehicleManagement)
+DEF_CMD_TRAIT(Commands::RtsBuyTrain, CmdRtsBuyTrain, {}, CommandType::VehicleConstruction)
 
 CommandCost RtsCheckSquadOwnership(const Squad *sq);
 

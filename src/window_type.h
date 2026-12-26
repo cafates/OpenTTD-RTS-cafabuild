@@ -761,6 +761,12 @@ enum class WindowClass : uint16_t {
 	 */
 	RtsBuildMenu,
 
+	/**
+	 * OpenTTD RTS: assemble an armoured train; %Window numbers:
+	 *   - #TileIndex of the depot = #RtsTrainWidgets
+	 */
+	RtsTrain,
+
 	Invalid = 0xFFFF, ///< Invalid window.
 };
 

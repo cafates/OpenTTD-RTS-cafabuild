@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include "company_func.h"
 #include "train.h"
+#include "rts/rts_train.h"
 #include "command_func.h"
 #include "engine_func.h"
 #include "vehicle_func.h"
@@ -754,6 +755,7 @@ CommandCost CmdAutoreplaceVehicle(DoCommandFlags flags, VehicleID veh_id)
 	if (ret.Failed()) return ret;
 
 	if (v->vehstatus.Test(VehState::Crashed)) return CMD_ERROR;
+	if (RtsIsArmouredCar(v)) return CMD_ERROR; // OpenTTD RTS
 
 	bool free_wagon = false;
 	if (v->type == VehicleType::Train) {

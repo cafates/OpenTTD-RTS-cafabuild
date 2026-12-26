@@ -27,6 +27,7 @@
 #include "order_cmd.h"
 #include "train_cmd.h"
 #include "train.h"
+#include "rts/rts_train.h"
 
 #include "table/strings.h"
 
@@ -626,6 +627,7 @@ CommandCost CmdInsertOrder(DoCommandFlags flags, VehicleID veh, VehicleOrderID s
 
 	CommandCost ret = CheckOwnership(v->owner);
 	if (ret.Failed()) return ret;
+	if (RtsIsArmouredCar(v)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	/* Validate properties we don't want to have different from default as they are set by other commands. */
 	if (new_order.GetRefitCargo() != CARGO_NO_REFIT || new_order.GetWaitTime() != 0 || new_order.GetTravelTime() != 0 || new_order.GetMaxSpeed() != UINT16_MAX) return CMD_ERROR;
@@ -1509,6 +1511,7 @@ CommandCost CmdCloneOrder(DoCommandFlags flags, CloneOptions action, VehicleID v
 
 	CommandCost ret = CheckOwnership(dst->owner);
 	if (ret.Failed()) return ret;
+	if (RtsIsArmouredCar(dst)) return CommandCost(STR_ERROR_RTS_TRAIN_OTHER_ORDERS); // OpenTTD RTS
 
 	switch (action) {
 		case CO_SHARE: {
@@ -1694,6 +1697,7 @@ void CheckOrders(const Vehicle *v)
 
 	/* Ignore crashed vehicles. */
 	if (v->vehstatus.Test(VehState::Crashed)) return;
+	if (RtsIsArmouredCar(v)) return; // OpenTTD RTS
 
 	/* Maybe ignore stopped vehicles. */
 	if (_settings_client.gui.order_review_system == OrderReviewSystem::ExcludeStopped && v->vehstatus.Test(VehState::Stopped)) return;

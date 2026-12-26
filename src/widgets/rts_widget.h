@@ -36,4 +36,13 @@ enum RtsBuildMenuWidgets : WidgetID {
 	WID_RB_BUILDING, ///< First of the building buttons.
 };
 
+/** Widgets of the #RtsTrainWindow class. */
+enum RtsTrainWidgets : WidgetID {
+	WID_RT_PREVIEW, ///< The train; a click takes a car out.
+	WID_RT_ADD, ///< First of the buttons that add a car: gun, machine guns, troops.
+	WID_RT_ADD_END = WID_RT_ADD + 3, ///< One after the last of them.
+	WID_RT_INFO, ///< Number of cars, strength, upkeep, length.
+	WID_RT_BUY, ///< Buy the train.
+};
+
 #endif /* WIDGETS_RTS_WIDGET_H */

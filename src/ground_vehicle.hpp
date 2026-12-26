@@ -13,6 +13,7 @@
 #include "vehicle_base.h"
 #include "landscape.h"
 #include "window_func.h"
+#include "rts/rts_train.h"
 
 #include "widgets/vehicle_widget.h"
 
@@ -332,6 +333,8 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	 */
 	inline bool CanLeadTrain() const
 	{
+		if (RtsIsArmouredCar(this)) return true; // OpenTTD RTS
+
 		/* NewGRFs can allow unpowered wagons to lead trains. */
 		if (this->GetEngine()->info.extra_flags.Test(ExtraEngineFlag::HasCab)) return true;
 

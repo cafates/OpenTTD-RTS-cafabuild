@@ -24,6 +24,7 @@
 #include "core/endian_func.hpp"
 #include "timer/timer_game_calendar.h"
 #include "vehicle_base.h"
+#include "rts/rts_train.h"
 #include "engine_base.h"
 #include "language.h"
 #include "string_func.h"
@@ -1821,7 +1822,7 @@ static void FormatString(StringBuilder &builder, std::string_view str_arg, Strin
 						StringID string_id;
 						switch (v->type) {
 							default:           string_id = STR_INVALID_VEHICLE; break;
-							case VehicleType::Train:    string_id = STR_SV_TRAIN_NAME; break;
+							case VehicleType::Train:    string_id = RtsIsArmouredCar(v) ? STR_RTS_TRAIN_NAME : STR_SV_TRAIN_NAME; break; // OpenTTD RTS
 							case VehicleType::Road:     string_id = STR_SV_ROAD_VEHICLE_NAME; break;
 							case VehicleType::Ship:     string_id = STR_SV_SHIP_NAME; break;
 							case VehicleType::Aircraft: string_id = STR_SV_AIRCRAFT_NAME; break;

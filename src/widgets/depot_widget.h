@@ -30,6 +30,8 @@ enum DepotWidgets : WidgetID {
 	WID_D_VEHICLE_LIST,    ///< List of vehicles.
 	WID_D_STOP_ALL,        ///< Stop all button.
 	WID_D_START_ALL,       ///< Start all button.
+	WID_D_SHOW_RTS_TRAIN,  ///< OpenTTD RTS: container of the button for armoured trains.
+	WID_D_RTS_TRAIN,       ///< OpenTTD RTS: assemble an armoured train.
 };
 
 #endif /* WIDGETS_DEPOT_WIDGET_H */

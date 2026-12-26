@@ -263,7 +263,7 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 		if (!RtsCanHurtBuilding(sq, b)) return CommandCost(STR_ERROR_RTS_ARMOUR_TOO_THICK);
 		house = b->tile;
 	} else if (const TileIndex way = RtsGetWayTile(tile); way != INVALID_TILE) {
-		if (!RtsGetWeaponInfo(sq->weapon).IsExplosive()) return CommandCost(STR_ERROR_RTS_NEEDS_EXPLOSIVES);
+		if (!RtsGetHeavyWeapon(sq).IsExplosive()) return CommandCost(STR_ERROR_RTS_NEEDS_EXPLOSIVES);
 		if (RtsIsWayBroken(way)) return CommandCost(STR_ERROR_RTS_BROKEN_ALREADY);
 		house = way;
 	} else {
@@ -301,7 +301,7 @@ CommandCost CmdRtsSpawnVehicle(DoCommandFlags flags, TileIndex tile, RtsUnitType
 {
 	if (_game_mode != GameMode::Normal) return CMD_ERROR;
 	if (!Company::IsValidID(_current_company)) return CMD_ERROR;
-	if (type == RtsUnitType::Infantry || type >= RtsUnitType::End) return CMD_ERROR;
+	if (type == RtsUnitType::Infantry || type >= RtsUnitType::Train) return CMD_ERROR; // Trains need a depot, see CmdRtsBuyTrain().
 	if (!RtsIsTileWalkable(tile)) return CommandCost(STR_ERROR_RTS_CAN_T_WALK_HERE);
 	if (!Squad::CanAllocateItem() || !Soldier::CanAllocateItem()) return CommandCost(STR_ERROR_RTS_TOO_MANY_UNITS);
 
@@ -328,7 +328,7 @@ CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_
 	CommandCost ret = RtsCheckSquadOwnership(sq);
 	if (ret.Failed()) return ret;
 	if (sq->IsAboard() || carrier->owner != sq->owner) return CMD_ERROR;
-	if (sq->IsVehicle() || sq->soldiers.size() > RtsGetVehicleInfo(carrier->type).capacity) return CommandCost(STR_ERROR_RTS_NO_ROOM);
+	if (sq->IsVehicle() || sq->soldiers.size() > RtsGetCarrierCapacity(carrier)) return CommandCost(STR_ERROR_RTS_NO_ROOM);
 	if (!RtsIsCarrierFree(carrier, sq)) return CommandCost(STR_ERROR_RTS_CARRIER_FULL);
 
 	if (flags.Test(DoCommandFlag::Execute)) {
@@ -337,7 +337,7 @@ CommandCost CmdRtsBoard(DoCommandFlags flags, SquadID squad_id, SquadID carrier_
 		sq->LeaveBunker();
 		sq->ClearOrders();
 		sq->board = carrier->index;
-		sq->GoTo(carrier->GetTile());
+		sq->GoTo(RtsGetCarrierPart(carrier, sq)->GetTile());
 	}
 
 	return CommandCost();

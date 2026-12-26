@@ -18,6 +18,7 @@
 #include "engine_base.h"
 #include "rail_map.h"
 #include "ground_vehicle.hpp"
+#include "rts/rts_train.h"
 
 struct Train;
 
@@ -204,6 +205,7 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint16_t GetPower() const
 	{
+		if (RtsIsArmouredCar(this)) return HasPowerOnRail(this->railtypes, GetRailType(this->tile)) ? RtsGetCarPower(this) : 0; // OpenTTD RTS
 		/* Power is not added for articulated parts */
 		if (!this->IsArticulatedPart() && HasPowerOnRail(this->railtypes, GetRailType(this->tile))) {
 			uint16_t power = GetVehicleProperty(this, PROP_TRAIN_POWER, RailVehInfo(this->engine_type)->power);
@@ -221,6 +223,7 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint16_t GetPoweredPartPower() const
 	{
+		if (RtsIsArmouredCar(this)) return 0; // OpenTTD RTS
 		/* For powered wagons the engine defines the type of engine (i.e. railtype) */
 		if (this->flags.Test(VehicleRailFlag::PoweredWagon) && HasPowerOnRail(this->railtypes, GetRailType(this->tile))) {
 			return RailVehInfo(this->gcache.first_engine)->pow_wag_power;
@@ -235,6 +238,7 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint16_t GetWeight() const
 	{
+		if (RtsIsArmouredCar(this)) return RtsGetCarWeight(this); // OpenTTD RTS
 		uint16_t weight = CargoSpec::Get(this->cargo_type)->WeightOfNUnitsInTrain(this->cargo.StoredCount());
 
 		/* Vehicle weight is not added for articulated parts. */
@@ -262,6 +266,7 @@ protected: // These functions should not be called outside acceleration code.
 	 */
 	inline uint8_t GetTractiveEffort() const
 	{
+		if (RtsIsArmouredCar(this)) return this->IsFrontEngine() ? RTS_TRAIN_TRACTIVE_EFFORT : 0; // OpenTTD RTS
 		return GetVehicleProperty(this, PROP_TRAIN_TRACTIVE_EFFORT, RailVehInfo(this->engine_type)->tractive_effort);
 	}
 

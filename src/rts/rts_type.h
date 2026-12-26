@@ -39,6 +39,10 @@ enum class RtsUnitType : uint8_t {
 	Apc = 3, ///< Armoured personnel carrier: carries a squad, thin armour, a machine gun.
 	FieldGun = 4, ///< Towed howitzer, pushed by its crew: cheap, slow, needs time to deploy before it fires.
 	SelfPropelledGun = 5, ///< Howitzer on tracks: dear, fast, ready to fire soon after it stops.
+	Train = 6, ///< Armoured train, see rts_train.h. As a kind of soldier: its locomotive.
+	TrainGun = 7, ///< Car of an armoured train with a howitzer. No squad has this type, nor the ones below.
+	TrainMg = 8, ///< Car of an armoured train with machine guns.
+	TrainTroops = 9, ///< Car of an armoured train that carries a squad.
 	End, ///< End marker.
 };
 
@@ -80,6 +84,7 @@ enum class RtsWeapon : uint8_t {
 	VehicleMg, ///< Machine gun of a vehicle.
 	FieldHowitzer, ///< Towed howitzer: indirect fire, see rts_artillery.h.
 	SelfPropelledHowitzer, ///< Howitzer on tracks: indirect fire.
+	TrainHowitzer, ///< Howitzer of an armoured train: indirect fire.
 	End, ///< End marker.
 };
 

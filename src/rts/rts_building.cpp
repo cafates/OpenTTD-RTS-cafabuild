@@ -45,6 +45,7 @@
 #include "rts_pathfind.h"
 #include "rts_sound.h"
 #include "rts_town.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 #include "rts_ways.h"
@@ -168,6 +169,7 @@ const RtsHireInfo &RtsGetHireInfo(const Squad *sq)
  */
 Money RtsGetUpkeep(const Squad *sq)
 {
+	if (sq->type == RtsUnitType::Train) return static_cast<int64_t>(RtsGetTrainPrice(sq)) * RTS_UPKEEP_PERCENT / 100;
 	const RtsHireInfo &hi = RtsGetHireInfo(sq);
 	return hi.cost * static_cast<int64_t>(sq->soldiers.size()) * RTS_UPKEEP_PERCENT / (hi.soldiers * 100);
 }
@@ -628,7 +630,7 @@ void RtsDamageBuilding(TileIndex tile, uint damage, uint penetration)
 bool RtsCanHurtBuilding(const Squad *sq, const RtsBuilding *b)
 {
 	const uint armour = b->IsFinished() ? b->GetInfo().armour : b->GetInfo().armour / 2;
-	return RtsGetWeaponInfo(sq->weapon).penetration > armour;
+	return RtsGetHeavyWeapon(sq).penetration > armour;
 }
 
 /**
@@ -809,7 +811,7 @@ static void RtsWorkshopTick(const RtsBuilding *b, Owner owner)
 {
 	if ((TimerGameTick::counter + b->index.base()) % RTS_VEHICLE_REPAIR_INTERVAL != 0) return;
 	for (const Squad *sq : Squad::Iterate()) {
-		if (sq->owner != owner || !sq->IsVehicle() || sq->soldiers.empty() || Squad::IsValidID(sq->enemy)) continue;
+		if (sq->owner != owner || !sq->IsVehicle() || sq->type == RtsUnitType::Train || sq->soldiers.empty() || Squad::IsValidID(sq->enemy)) continue; // Trains look for repairs themselves.
 		if (b->GetDistanceSquared(sq->x, sq->y) > static_cast<int64_t>(RTS_SERVICE_DISTANCE) * RTS_SERVICE_DISTANCE) continue;
 		Soldier *v = Soldier::Get(sq->soldiers.front());
 		if (!v->IsAlive() || v->hp >= RtsUnitMaxHp(v->type)) continue;

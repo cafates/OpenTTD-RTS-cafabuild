@@ -50,6 +50,7 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s);
 void RtsVehicleCombatTick(Squad *sq, Soldier *v);
 void RtsRemoveDeadSoldiers();
 bool RtsCanHurtUnit(const Squad *sq, RtsUnitType type);
+const RtsWeaponInfo &RtsGetHeavyWeapon(const Squad *sq);
 int RtsTargetReluctance(const Squad *sq, RtsUnitType type);
 bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s);
 void RtsSquadFollowFireOrder(Squad *sq);

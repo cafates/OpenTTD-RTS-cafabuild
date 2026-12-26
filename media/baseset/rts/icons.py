@@ -136,6 +136,19 @@ PICTURES = [
         'XX.XX.XX.XX.XX.XX.XX.',
         '.XXXXXXXXXXXXXXXXXX..',
     ],
+    # Armoured train: a gun car and the locomotive.
+    [
+        '.....XX..............',
+        '...XXX...............',
+        '..XXXXX.....XX....XX.',
+        '..XXXXX.....XX....XX.',
+        'XXXXXXXXX.XXXXXXXXXXX',
+        'XXXXXXXXX.XXXXXXXXXXX',
+        'XXXXXXXXX.XXXXXXXXXXX',
+        'XXXXXXXXXXXXXXXXXXXXX',
+        '..XX.XX....XX.XX.XX..',
+        '..XX.XX....XX.XX.XX..',
+    ],
 ]
 
 

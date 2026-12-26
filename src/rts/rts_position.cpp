@@ -142,7 +142,7 @@ void Squad::ChoosePosts()
 	static std::vector<const Soldier *> vehicles;
 	vehicles.clear();
 	for (const Squad *sq : Squad::Iterate()) {
-		if (!sq->IsVehicle() || sq->soldiers.empty()) continue;
+		if (!sq->IsVehicle() || sq->type == RtsUnitType::Train || sq->soldiers.empty()) continue; // Nobody takes a post on the tracks of a train anyway.
 		if (RtsDistanceSquared(this->x, this->y, sq->x, sq->y) < static_cast<int64_t>(RTS_POST_LEASH + RTS_TILE_UNITS) * (RTS_POST_LEASH + RTS_TILE_UNITS)) vehicles.push_back(Soldier::Get(sq->soldiers.front()));
 	}
 
