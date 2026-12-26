@@ -95,7 +95,7 @@ static bool RtsConsoleSpawn(std::span<std::string_view> argv, bool hostile)
 	} else if (arg < argv.size() && !ParseInteger<uint32_t>(argv[arg], 0).has_value()) {
 		auto w = RtsParseWeapon(argv[arg]);
 		if (!w.has_value()) {
-			IConsolePrint(CC_ERROR, "Unknown unit '{}'. Squads: rifle, smg, mg, at, engineer. Vehicles: tank, car, apc.", argv[arg]);
+			IConsolePrint(CC_ERROR, "Unknown unit '{}'. Squads: rifle, smg, mg, at, engineer. Vehicles: tank, car, apc, gun, spg.", argv[arg]);
 			return true;
 		}
 		weapon = *w;
@@ -140,7 +140,7 @@ static bool ConRtsSpawn(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a squad of soldiers for your company (test cheat). Usage: 'rts_spawn [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_spawn tank|car|apc [<tile x> <tile y>]'.");
+		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_spawn tank|car|apc|gun|spg [<tile x> <tile y>]'.");
 		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles), engineer. Without a tile the squad appears in the middle of the screen. Default size: {}, maximum: {}.", RTS_DEFAULT_SQUAD_SIZE, RTS_MAX_SQUAD_SIZE);
 		return true;
 	}
@@ -155,7 +155,7 @@ static bool ConRtsEnemy(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Spawn a grey enemy squad that fights everybody (test cheat). Usage: 'rts_enemy [<weapon>] [<soldiers>] [<tile x> <tile y>]'.");
-		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_enemy tank|car|apc [<tile x> <tile y>]'.");
+		IConsolePrint(CC_HELP, "Or a vehicle: 'rts_enemy tank|car|apc|gun|spg [<tile x> <tile y>]'.");
 		IConsolePrint(CC_HELP, "Weapons: rifle (default), smg, mg, at (rocket launchers against vehicles), engineer. Without a tile it appears in the middle of the screen. It holds its position; 'rts_move' can move it.");
 		return true;
 	}
@@ -610,7 +610,7 @@ static bool ConRtsHire(std::span<std::string_view> argv)
 {
 	if (argv.empty()) {
 		IConsolePrint(CC_HELP, "Hire a unit in a building or a town. Usage: 'rts_hire town|building <number> <unit>', 'rts_hire town|building <number> rally <tile x> <tile y>' or 'rts_hire town|building <number> cancel <position>'.");
-		IConsolePrint(CC_HELP, "Units: rifle, smg, mg, at, engineer, tank, car, apc.");
+		IConsolePrint(CC_HELP, "Units: rifle, smg, mg, at, engineer, tank, car, apc, gun, spg.");
 		return true;
 	}
 	if (argv.size() < 4 || (argv[1] != "town" && argv[1] != "building")) return false;

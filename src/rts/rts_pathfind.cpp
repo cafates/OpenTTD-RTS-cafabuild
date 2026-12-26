@@ -66,6 +66,8 @@ static const RtsMoveInfo _rts_move_info[] = {
 	{ 32, 3,                   4,                6,                   1 }, // Tank: 10 on roads, 8 on grass.
 	{ 57, 3,                   7,                16,                  2 }, // Armoured car: 19 on roads, 8 on grass.
 	{ 45, 3,                   5,                10,                  1 }, // Armoured personnel carrier: 15 on roads, 9 on grass.
+	{ 10, 3,                   5,                8,                   2 }, // Towed gun, pushed by its crew: 3 on roads, 2 elsewhere, slower than soldiers.
+	{ 30, 3,                   4,                7,                   1 }, // Self-propelled gun: 10 on roads, 7 on grass.
 };
 static_assert(std::size(_rts_move_info) == to_underlying(RtsUnitType::End));
 

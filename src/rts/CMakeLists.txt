@@ -2,6 +2,9 @@
 add_files(
     rts.cpp
     rts.h
+    rts_artillery.cpp
+    rts_artillery.h
+    rts_artillery_gui.cpp
     rts_base_cmd.cpp
     rts_base_gui.cpp
     rts_base_gui.h

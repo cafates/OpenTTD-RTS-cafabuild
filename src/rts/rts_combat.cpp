@@ -17,6 +17,7 @@
  *  - explosive shells and rockets blow up where they land and hurt everybody near, less in cover;
  *  - the armour of a vehicle takes a part of the damage or all of it, depending on the side that is hit;
  *  - a bullet that would hit a soldier in cover may hit the cover instead (see rts_cover.cpp).
+ * The shells of the artillery fly over all that and only explode where they land (see rts_artillery.cpp).
  * So accuracy, cover and friendly fire all come from the same simple geometry.
  *
  * Houses collect damage and collapse; the town then likes the shooter's company less.
@@ -51,6 +52,7 @@
 #include "../viewport_func.h"
 #include "../window_func.h"
 #include "../timer/timer_game_tick.h"
+#include "rts_artillery.h"
 #include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
@@ -78,6 +80,9 @@ static const RtsWeaponInfo _rts_weapons[] = {
 	{ "engineer", 4 * RTS_TILE_UNITS,       2,    8,  80,    40,      5,      9,     170,   300,          6,           0,            0, RtsSound::Pistol },
 	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100, RtsSound::TankGun },
 	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0, RtsSound::MachineGun },
+	/* Artillery: the spread is the largest error along each axis, and the last number the shortest range. */
+	{ "howitzer", 28 * RTS_TILE_UNITS,      1,    0, 260,    60,    190,    250,     110,     0,         70,         300,           85, RtsSound::Howitzer, 6 * RTS_TILE_UNITS },
+	{ "sp howitzer", 22 * RTS_TILE_UNITS,   1,    0, 300,    60,    190,    250,     110,     0,         70,         300,           85, RtsSound::Howitzer, 5 * RTS_TILE_UNITS },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
@@ -389,7 +394,7 @@ static bool RtsIsFireOrderWay(const Squad *sq)
  * @param[out] y Y of the point in RTS units.
  * @return \c false if there is no such order, or its target is gone (dead, hidden, collapsed).
  */
-static bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y, int32_t &x, int32_t &y)
+bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y, int32_t &x, int32_t &y)
 {
 	if (sq->fire_civ != CivilianID::Invalid()) {
 		const Civilian *c = Civilian::GetIfValid(sq->fire_civ);
@@ -752,7 +757,7 @@ static bool RtsFriendNearPoint(Owner owner, int32_t x, int32_t y, int radius)
  * @param s The shooter.
  * @return The point in RTS units.
  */
-static Point RtsMuzzle(const Soldier *s)
+Point RtsMuzzle(const Soldier *s)
 {
 	if (!s->IsVehicle()) return { s->x, s->y };
 	const RtsVehicleInfo &vi = RtsGetVehicleInfo(s->type);
@@ -920,6 +925,51 @@ static void RtsShoot(const Squad *sq, Soldier *s, int32_t tx, int32_t ty, const 
 	s->aim_dir = RtsVectorToDirection(dx, dy) == Direction::Invalid ? s->direction : RtsVectorToDirection(dx, dy);
 	s->fire_anim = 6;
 	s->MarkDirty();
+}
+
+/**
+ * A shell of the artillery lands: it hits what stands there, and explodes.
+ * @param shell The shell.
+ * @param own Is it a fight of the player of this computer? Only for the sounds.
+ */
+void RtsShellLands(const RtsShell &shell, bool own)
+{
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(shell.weapon);
+	const uint damage = wi.damage_min + RandomRange(wi.damage_max - wi.damage_min + 1);
+	const TileIndex tile = RtsTileAt(shell.x, shell.y);
+
+	/* Right on a military vehicle: the closest one, if there are more. */
+	Soldier *direct = nullptr;
+	int64_t best = INT64_MAX;
+	for (Soldier *s : Soldier::Iterate()) {
+		if (!s->IsVehicle() || !s->IsOnMap()) continue;
+		const int64_t radius = RtsGetVehicleInfo(s->type).radius;
+		const int64_t d2 = RtsDistanceSquared(s->x, s->y, shell.x, shell.y);
+		if (d2 > radius * radius || d2 >= best) continue;
+		direct = s;
+		best = d2;
+	}
+	if (direct != nullptr) {
+		if (!RtsHitVehicleUnit(direct, damage, wi.penetration, shell.from_x, shell.from_y)) RtsPlaySound(RtsSound::HitArmour, shell.x, shell.y, own);
+	} else if (Vehicle *v = RtsVehicleAt(tile, shell.x, shell.y); v != nullptr) {
+		RtsDamageVehicle(v, damage);
+	}
+
+	RtsDamageHouse(tile, damage, shell.owner, shell.order != INVALID_TILE && IsTileType(tile, TileType::House) && RtsHouseNorthTile(tile) == shell.order);
+	RtsDamageBuilding(tile, damage, wi.penetration);
+	/* Shells at a bridge that land next to it count as well, else it would hardly ever be hit. */
+	if (shell.order != INVALID_TILE && RtsGetWayTile(shell.order) == shell.order) {
+		const Point way = RtsGetWayPoint(shell.order, shell.x, shell.y);
+		const bool hit = RtsDistanceSquared(way.x, way.y, shell.x, shell.y) <= static_cast<int64_t>(RTS_TILE_UNITS) * RTS_TILE_UNITS;
+		RtsDamageWay(hit ? shell.order : tile, damage, shell.owner, hit);
+	} else {
+		RtsDamageWay(tile, damage, shell.owner, false);
+	}
+
+	RtsExplode(shell.x, shell.y, wi.splash_radius, wi.splash_damage, shell.owner, CivilianID::Invalid(), direct);
+	RtsCiviliansHearShot(shell.x, shell.y, shell.x, shell.y);
+	RtsAddImpact(RtsEffectType::Explosion, shell.x, shell.y, 0);
+	RtsPlaySound(RtsSound::Explosion, shell.x, shell.y, own);
 }
 
 /**
@@ -1115,6 +1165,9 @@ static void RtsBlowUpVehicle(Squad *sq, const Soldier *v)
 	RtsExplode(v->x, v->y, RTS_VEHICLE_BLAST_RADIUS, RTS_VEHICLE_BLAST_DAMAGE, INVALID_OWNER, CivilianID::Invalid(), v);
 	RtsCiviliansHearShot(v->x, v->y, v->x, v->y);
 	if (RtsIsTileWalkable(v->GetTile())) RtsAddWreck(v); // Else it fell from a bridge.
+	if (v->type == RtsUnitType::FieldGun) {
+		for (const Point &p : RtsGetGunCrew(v)) RtsAddBody(v->x + p.x, v->y + p.y, v->direction, sq->owner, 0);
+	}
 
 	Squad *passengers = RtsGetPassengers(sq);
 	if (passengers == nullptr) return;

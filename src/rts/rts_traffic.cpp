@@ -278,6 +278,8 @@ static StringID RtsGetVehicleString(RtsUnitType type)
 	switch (type) {
 		case RtsUnitType::Tank: return STR_RTS_HIRE_TANK;
 		case RtsUnitType::ArmouredCar: return STR_RTS_HIRE_CAR;
+		case RtsUnitType::FieldGun: return STR_RTS_HIRE_GUN;
+		case RtsUnitType::SelfPropelledGun: return STR_RTS_HIRE_SPG;
 		default: return STR_RTS_HIRE_APC;
 	}
 }

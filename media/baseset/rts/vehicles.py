@@ -9,11 +9,13 @@
 OpenTTD RTS: pictures of the military vehicles.
 
 Every vehicle is a small model (see model.py), drawn for the 8 directions. The hull and the
-turret are separate sprites, so the turret can turn. Used by make_placeholders.py.
+turret are separate sprites, so the turret can turn; the guns have a second picture instead. Used by make_placeholders.py.
 
 Model coordinates: f = forward, r = right, z = up, (0, 0, 0) on the ground in the middle of the
 vehicle. The length of the barrels must match RtsVehicleInfo::barrel.
 """
+
+import math
 
 from model import box, circle, crop, cylinder, loft, moved, prism, render, turned
 
@@ -133,9 +135,78 @@ def apc_turret():
     return faces
 
 
-VEHICLES = ['tank', 'car', 'apc']
-HULLS = {'tank': tank_hull, 'car': car_hull, 'apc': apc_hull}
-TURRETS = {'tank': tank_turret, 'car': car_turret, 'apc': apc_turret}
+def crewman(f, r, height=3.6, lean=0.0, cap='cloth'):
+    """A man in a vehicle: legs, a body that leans forward, a head with a helmet."""
+    hip, neck = height * 0.45, height * 0.78
+    faces = box('dull', f - 0.35, f + 0.35, r - 0.4, r + 0.4, 0, hip)
+    body = box('light', f - 0.45, f + 0.45, r - 0.6, r + 0.6, hip, neck)
+    faces += [(m, [(x + lean * (z - hip) / (neck - hip), y, z) for x, y, z in face]) for m, face in body]
+    faces += cylinder('skin', 'z', (f + lean * 1.15, r), 0.38, neck, neck + 0.4, 6)
+    faces += loft(cap, circle(f + lean * 1.2, r, 0.6, 8), neck + 0.4, height, 0.55)
+    return faces
+
+
+def howitzer(raised):
+    """The towed gun: barrel, cradle, shield, two wheels and the split trail."""
+    slope = math.tan(math.radians(raised))
+    lift = lambda faces: [(m, [(f, r, z + max(-1.5, f) * slope) for f, r, z in face]) for m, face in faces]
+    barrel = cylinder('gun', 'f', (0, 3.4), 0.5, -1.4, 5.8, 8) + cylinder('gun', 'f', (0, 3.4), 0.72, 5.6, 6.8, 8, 'dark')
+    barrel += box('dull', -1.6, 3.2, -0.55, 0.55, 2.3, 3.0) + box('steel', -2.4, -1.2, -0.7, 0.7, 2.8, 4.1)
+    faces = lift(barrel)
+    faces += both(lambda s: wheel(0.0, 2.9, s, 1.75, 0.8))
+    faces += box('dull', -0.4, 0.4, -2.1, 2.1, 1.4, 2.0)
+    # The shield in the colour of the company, with a gap for the barrel.
+    faces += both(lambda s: prism('light', [(0.7, 1.5), (1.0, 1.5), (0.5, 5.2), (0.2, 5.2)], *sorted((s * 0.75, s * 2.5))))
+    return faces
+
+
+def gun_travelling():
+    """On the way. The game draws the soldiers of the crew around it."""
+    faces = howitzer(3)
+    faces += both(lambda s: box('dull', -5.6, 0.0, *sorted((s * 0.15, s * 0.75)), 1.1, 1.7))   # closed trail
+    faces += box('steel', -6.2, -5.5, -0.6, 0.6, 0.9, 1.9)
+    return faces
+
+
+def gun_deployed():
+    """Ready to fire: the trail spread, the barrel up, ammunition next to it. The game draws the crew."""
+    faces = howitzer(24)
+    for s in (-1, 1):
+        leg = box('dull', -5.8, 0.0, -0.3, 0.3, 0.3, 0.9) + box('steel', -6.4, -5.7, -0.8, 0.8, 0.0, 1.1)
+        faces += moved(turned(leg, -s * 24), 0, s * 0.8)
+    faces += box('box', -4.2, -2.6, -5.4, -4.2, 0, 1.1) + box('box', -2.4, -1.0, -5.2, -4.2, 0, 1.0)      # ammunition
+    return faces
+
+
+def spg(raised):
+    """The howitzer on tracks, in an armoured box that is open at the top."""
+    slope = math.tan(math.radians(raised))
+    faces = track(-6.4, 6.0, 2.3, 4.0, 3.1, 6, 0.95)
+    faces += prism('dull', [(-6.2, 1.0), (4.8, 1.0), (6.0, 2.3), (5.0, 3.5), (-6.2, 3.5)], -2.3, 2.3)
+    faces += box('dull', -6.3, 5.4, -4.1, 4.1, 3.1, 3.6, (0.3, 0, 0))
+    faces += box('paint', 1.2, 5.0, -3.0, 3.0, 3.6, 4.6, (1.4, 0, 0.5))
+    # The box around the gun: walls, floor.
+    for s in (-1, 1):
+        faces += prism('paint', [(-6.0, 3.6), (2.0, 3.6), (1.2, 7.0), (-4.6, 6.6), (-6.0, 6.2)], *sorted((s * 3.0, s * 3.5)))
+        faces += box('tarp', -5.2, -3.2, *sorted((s * 3.5, s * 4.1)), 3.6, 4.6)
+    faces += both(lambda s: prism('light', [(1.5, 3.6), (2.0, 3.6), (1.2, 7.0), (0.7, 7.0)], *sorted((s * 0.8, s * 3.5))))
+    faces += box('light', -6.0, -5.5, -3.0, 3.0, 3.6, 5.8)
+    faces += box('inside', -5.5, 1.4, -3.0, 3.0, 3.6, 3.9)
+    faces += box('box', -5.3, -3.6, 1.2, 2.9, 3.9, 5.0)
+    barrel = cylinder('gun', 'f', (0, 5.6), 0.55, -1.0, 7.0, 8) + cylinder('gun', 'f', (0, 5.6), 0.8, 6.8, 8.2, 8, 'dark')
+    barrel += box('dull', 0.0, 3.4, -0.8, 0.8, 4.7, 6.3) + box('steel', -2.2, -0.6, -0.7, 0.7, 5.0, 6.3)
+    faces += [(m, [(f, r, z + max(0, f) * slope) for f, r, z in face]) for m, face in barrel]
+    # Two men behind the gun.
+    faces += moved(crewman(-2.8, -1.6, 3.4), 0, 0, 3.6) + moved(crewman(-3.2, 0.9, 3.2), 0, 0, 3.6)
+    faces += both(lambda s: box('lamp', 5.0, 5.6, s * 3.2 - 0.4, s * 3.2 + 0.4, 3.6, 4.3))
+    return faces
+
+
+VEHICLES = ['tank', 'car', 'apc', 'gun', 'spg']
+# The guns have no turret: the first picture shows them on the way, the second one ready to fire.
+GUNS = ('gun', 'spg')
+HULLS = {'tank': tank_hull, 'car': car_hull, 'apc': apc_hull, 'gun': gun_travelling, 'spg': lambda: spg(4)}
+TURRETS = {'tank': tank_turret, 'car': car_turret, 'apc': apc_turret, 'gun': gun_deployed, 'spg': lambda: spg(24)}
 TURRET_OFFSETS = {'tank': 0, 'car': 0, 'apc': 2.5}          # RtsVehicleInfo::turret_offset / 16
 
 
@@ -148,12 +219,17 @@ def burnt(faces):
 
 def wreck(name):
     """A burnt out vehicle with the turret askew and the barrel pointing down."""
+    if name == 'gun':
+        # Tipped over to one side, the barrel in the dirt.
+        return burnt([(m, [(f, r, max(0, z * 0.85 + r * 0.22 - max(0, f) * 0.3)) for f, r, z in face]) for m, face in howitzer(3)])
+    if name in GUNS:
+        return burnt(spg(-5))
     turret = [(m, [(f, r, z - 0.5 - max(0, f) * 0.13 + r * 0.12) for f, r, z in face]) for m, face in TURRETS[name]()]
     return burnt(HULLS[name]() + moved(turned(turret, 40), TURRET_OFFSETS[name]))
 
 
 def draw_vehicles():
-    """All vehicle sprites: hulls, turrets and wrecks, each for 3 vehicles x 8 directions."""
+    """All vehicle sprites: hulls, turrets and wrecks, each for 5 vehicles x 8 directions."""
     sprites = []
     for group in ({n: HULLS[n]() for n in VEHICLES}, {n: TURRETS[n]() for n in VEHICLES}, {n: wreck(n) for n in VEHICLES}):
         for name in VEHICLES:

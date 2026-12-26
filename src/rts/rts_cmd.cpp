@@ -253,7 +253,9 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 	if (sq->IsAboard()) return CMD_ERROR; // Only the carrier can be ordered.
 
 	TileIndex house = INVALID_TILE;
-	if (civ_id != CivilianID::Invalid()) {
+	if (civ_id != CivilianID::Invalid() && RtsGetWeaponInfo(sq->weapon).IsArtillery()) {
+		return CommandCost(STR_ERROR_RTS_NOT_WITH_ARTILLERY);
+	} else if (civ_id != CivilianID::Invalid()) {
 		const Civilian *c = Civilian::GetIfValid(civ_id);
 		if (c == nullptr || !c->IsVisible()) return CommandCost(STR_ERROR_RTS_NOTHING_TO_SHOOT_AT);
 	} else if (const RtsBuilding *b = RtsGetBuildingAt(tile); b != nullptr) {

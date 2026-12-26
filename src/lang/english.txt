@@ -6098,7 +6098,10 @@ STR_ERROR_RTS_CAN_T_BLOW_UP                                     :Can't blow this
 STR_ERROR_RTS_CAN_T_REPAIR                                      :Can't repair this...
 STR_ERROR_RTS_NO_WAY_HERE                                       :there is no road, railway or bridge here
 STR_ERROR_RTS_BROKEN_ALREADY                                    :it is destroyed already
-STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :only tanks and rocket launchers can destroy a road, railway or bridge from afar
+STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :only tanks, rocket launchers and artillery can destroy a road, railway or bridge from afar
+STR_ERROR_RTS_NOT_WITH_ARTILLERY                                :the artillery does not shoot at single people
+STR_ERROR_RTS_ARTILLERY_NOT_SEEN                                :{WHITE}Nobody sees the target. The artillery will open fire as soon as one of your units is close enough to see it
+STR_ERROR_RTS_ARTILLERY_TOO_CLOSE                               :{WHITE}The target is too close for the artillery
 STR_NEWS_RTS_TRAIN_RAMS                                         :{BLACK}{VEHICLE} rams a military vehicle ({STRING}) and is damaged!
 STR_NEWS_RTS_BRIDGE_DESTROYED                                   :{BIG_FONT}{BLACK}A bridge is destroyed!{}Engineers can repair it
 STR_NEWS_RTS_RAILWAY_BROKEN                                     :{BLACK}A railway is destroyed! Engineers can repair it
@@ -6122,6 +6125,8 @@ STR_RTS_HIRE_ENGINEERS                                          :Engineers
 STR_RTS_HIRE_TANK                                               :Tank
 STR_RTS_HIRE_CAR                                                :Armoured car
 STR_RTS_HIRE_APC                                                :Armoured personnel carrier
+STR_RTS_HIRE_GUN                                                :Towed howitzer
+STR_RTS_HIRE_SPG                                                :Self-propelled howitzer
 STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} s, then {CURRENCY_LONG} a minute
 STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Hire this unit. It is paid at once and appears here when it is ready. From then on it costs money every minute, less when it has lost soldiers
 STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}

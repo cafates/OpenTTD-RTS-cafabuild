@@ -6,7 +6,7 @@
  */
 
 /**
- * @file rts_vehicle.h Military vehicles of the RTS units: tanks, armoured cars and armoured personnel carriers.
+ * @file rts_vehicle.h Military vehicles of the RTS units: tanks, armoured cars, armoured personnel carriers and guns.
  *
  * A vehicle is a squad with a single "soldier", the vehicle itself. So orders, selection,
  * paths, targets, savegames and the network work the same way as for infantry; what is
@@ -37,6 +37,8 @@ struct RtsVehicleInfo {
 	RtsWeapon second_weapon; ///< Second weapon next to the main one, or RtsWeapon::End.
 	bool crushes; ///< Does it flatten trees and run over people?
 	uint8_t capacity; ///< Number of soldiers it carries.
+	uint16_t deploy_ticks = 0; ///< Guns: ticks from standing still until it can fire.
+	uint8_t pack_speed = 1; ///< Guns: packing up is this many times faster than deploying.
 };
 
 const RtsVehicleInfo &RtsGetVehicleInfo(RtsUnitType type);
@@ -74,6 +76,9 @@ void RtsCollectMovingVehicles();
 bool RtsGetDodgePoint(const Soldier *s, Owner owner, Point &spot);
 void RtsVehiclesMeetPeople();
 bool RtsHitVehicleUnit(Soldier *v, uint damage, uint penetration, int32_t from_x, int32_t from_y);
+
+std::array<Point, 4> RtsGetGunCrew(const Soldier *v);
+void RtsArtilleryCombatTick(Squad *sq, Soldier *v, bool aimed);
 
 Squad *RtsGetPassengers(const Squad *carrier);
 bool RtsIsCarrierFree(const Squad *carrier, const Squad *for_squad);

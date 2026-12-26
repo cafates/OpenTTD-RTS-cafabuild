@@ -382,6 +382,31 @@ static void RtsAddWrecksToViewport(int l, int t, int r, int b)
 }
 
 /**
+ * Add the crew of a towed gun to a viewport that is being drawn: it pushes the gun, digs it in, or stands behind it.
+ * The soldiers are only a picture, the gun is one unit.
+ * @param v The gun.
+ * @param pal Palette of its owner.
+ * @param shift Exact position of the gun, relative to its whole world pixel, in viewport coordinates.
+ * @param behind Add those behind the gun as seen on the screen, or those in front of it?
+ */
+static void RtsAddGunCrewToViewport(const Soldier *v, PaletteID pal, const Point &shift, bool behind)
+{
+	const uint deploy_ticks = RtsGetVehicleInfo(v->type).deploy_ticks;
+	const bool busy = v->deploy > 0 && v->deploy < deploy_ticks;
+	for (const Point &spot : RtsGetGunCrew(v)) {
+		if ((spot.x + spot.y < 0) != behind) continue;
+		SpriteID image = SPR_RTS_SOLDIER + (to_underlying(RtsWeapon::Engineer) * 8 + to_underlying(v->direction)) * RTS_SOLDIER_FRAMES;
+		if (busy) {
+			image = SPR_RTS_DIGGER + to_underlying(v->direction) * RTS_DIGGER_FRAMES + ((v->deploy + (spot.x & 0xFF)) / 7) % RTS_DIGGER_FRAMES;
+		} else if (v->moving) {
+			image += 1 + (v->anim / 3 + (spot.x & 3)) % RTS_SOLDIER_WALK_FRAMES;
+		}
+		const Point offset = RtsToScreen(spot.x, spot.y, 0);
+		AddSortableSpriteToDrawShifted(image, pal, v->WorldX(), v->WorldY(), v->z, _rts_vehicle_bounds, { shift.x + offset.x, shift.y + offset.y });
+	}
+}
+
+/**
  * Add a vehicle to a viewport that is being drawn: the hull and the turret on it.
  * @param v The vehicle.
  * @param sq Its squad.
@@ -393,6 +418,19 @@ static void RtsAddVehicleToViewport(const Soldier *v, const Squad *sq)
 	const int wy = v->WorldY();
 	const Point base = RemapCoords(wx, wy, v->z);
 	const Point shift = { v->screen.x - base.x, v->screen.y - base.y };
+
+	/* A gun has two pictures instead of a hull and a turret: on the way, and ready to fire. */
+	const uint deploy_ticks = RtsGetVehicleInfo(v->type).deploy_ticks;
+	if (deploy_ticks > 0) {
+		const SpriteID image = (v->deploy * 2 >= deploy_ticks ? SPR_RTS_TURRET : SPR_RTS_HULL) + RtsVehicleSprite(v->type, v->direction);
+		StartSpriteCombine();
+		if (RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index)) AddSortableSpriteToDrawShifted(SPR_RTS_VEHICLE_RING, PAL_NONE, wx, wy, v->z, _rts_vehicle_bounds, shift);
+		if (v->type == RtsUnitType::FieldGun) RtsAddGunCrewToViewport(v, pal, shift, true);
+		AddSortableSpriteToDrawShifted(image, pal, wx, wy, v->z, _rts_vehicle_bounds, shift);
+		if (v->type == RtsUnitType::FieldGun) RtsAddGunCrewToViewport(v, pal, shift, false);
+		EndSpriteCombine();
+		return;
+	}
 
 	/* The turret does not sit in the middle of every hull. */
 	const Point hull = RtsDirectionVector(v->direction);
@@ -664,7 +702,7 @@ static Point RtsAboveBuilding(const RtsBuilding *b)
  * @param full What a full bar stands for.
  * @param colour Colour of the filled part.
  */
-static void RtsDrawBar(const Viewport &vp, const Point &pt, int size, uint part, uint full, PixelColour colour)
+void RtsDrawBar(const Viewport &vp, const Point &pt, int size, uint part, uint full, PixelColour colour)
 {
 	if (pt.x < vp.virtual_left - size * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + size * RTS_ZB ||
 			pt.y < vp.virtual_top || pt.y > vp.virtual_top + vp.virtual_height) return;
@@ -848,6 +886,7 @@ void RtsViewportDrawOverlay(const Viewport &vp)
 		RtsDrawPassengers(vp);
 		RtsDrawCoverMarks(vp);
 	}
+	RtsDrawArtillery(vp);
 	RtsDrawRidePaths(vp);
 	RtsDrawIcons(vp);
 
@@ -1190,6 +1229,7 @@ static bool RtsOrderCarrier(const Squad *carrier, const std::vector<SquadID> &sq
 static void RtsOrderAtBuilding(const RtsBuilding *b, std::vector<SquadID> &squads)
 {
 	const Owner owner = b->GetOwner();
+	if (RtsAreEnemies(_local_company, owner)) RtsExplainArtilleryOrder(b->GetCentre().x, b->GetCentre().y, nullptr, squads);
 	bool inside = b->type != RtsBuildingType::Pillbox || !b->IsFinished() || RtsGetGarrison(b) != nullptr;
 	std::erase_if(squads, [&](SquadID id) {
 		const Squad *sq = Squad::Get(id);
@@ -1235,6 +1275,8 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 		for (SquadID id : squads) {
 			Command<Commands::RtsAttackSquad>::Post(STR_ERROR_RTS_CAN_T_ATTACK, id, enemy->squad);
 		}
+		const Squad *target = Squad::Get(enemy->squad);
+		RtsExplainArtilleryOrder(target->x, target->y, target, squads);
 		return;
 	}
 
@@ -1274,6 +1316,7 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 			for (SquadID id : squads) {
 				Command<Commands::RtsFireAt>::Post(STR_ERROR_RTS_CAN_T_SHOOT, id, civ == nullptr ? CivilianID::Invalid() : civ->index, house);
 			}
+			if (civ == nullptr) RtsExplainArtilleryOrder(TileX(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, TileY(house) * RTS_TILE_UNITS + RTS_TILE_UNITS / 2, nullptr, squads);
 			return;
 		}
 	}

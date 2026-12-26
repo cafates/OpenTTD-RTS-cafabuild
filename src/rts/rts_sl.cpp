@@ -23,6 +23,7 @@
 #include "../saveload/saveload_error.hpp"
 #include "../direction_func.h"
 #include "../map_func.h"
+#include "rts_artillery.h"
 #include "rts_base_gui.h"
 #include "rts_building.h"
 #include "rts_civilian.h"
@@ -51,8 +52,9 @@
  *  - 8: stocks of cargo in military buildings, and the cargo used by the units in training (new fields).
  *  - 9: squads riding on trains and road vehicles (new fields), measured times between stations (RTSL chunk).
  *  - 10: damaged and broken roads, tracks and bridges (RTSR chunk), charges (RTSX chunk), engineers who blow them up or repair them (new fields).
+ *  - 11: guns (Soldier::deploy) and their shells in the air (RTSA chunk).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 10;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 11;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -128,6 +130,7 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("turret_wait", SLE_OBJECT_ADDRESS(Soldier, turret_wait)),
 	SaveLoad::Variable<VarFileType::U8>("second_burst", SLE_OBJECT_ADDRESS(Soldier, second_burst)),
 	SaveLoad::Variable<VarFileType::U16>("second_cooldown", SLE_OBJECT_ADDRESS(Soldier, second_cooldown)),
+	SaveLoad::Variable<VarFileType::U16>("deploy", SLE_OBJECT_ADDRESS(Soldier, deploy)),
 	SaveLoad::Variable<VarFileType::U32>("seat", SLE_OBJECT_ADDRESS(Soldier, seat)),
 	SaveLoad::Variable<VarFileType::Bool>("seated", SLE_OBJECT_ADDRESS(Soldier, seated)),
 };
@@ -147,6 +150,19 @@ static const SaveLoad _wreck_desc[] = {
 	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(RtsWreck, type)),
 	SaveLoad::Variable<VarFileType::U8>("direction", SLE_OBJECT_ADDRESS(RtsWreck, direction)),
 	SaveLoad::Variable<VarFileType::U16>("life", SLE_OBJECT_ADDRESS(RtsWreck, life)),
+};
+
+/** Description of a shell of the artillery within the savegame. */
+static const SaveLoad _shell_desc[] = {
+	SaveLoad::Variable<VarFileType::I32>("from_x", SLE_OBJECT_ADDRESS(RtsShell, from_x)),
+	SaveLoad::Variable<VarFileType::I32>("from_y", SLE_OBJECT_ADDRESS(RtsShell, from_y)),
+	SaveLoad::Variable<VarFileType::I32>("x", SLE_OBJECT_ADDRESS(RtsShell, x)),
+	SaveLoad::Variable<VarFileType::I32>("y", SLE_OBJECT_ADDRESS(RtsShell, y)),
+	SaveLoad::Variable<VarFileType::U16>("left", SLE_OBJECT_ADDRESS(RtsShell, left)),
+	SaveLoad::Variable<VarFileType::U16>("flight", SLE_OBJECT_ADDRESS(RtsShell, flight)),
+	SaveLoad::Variable<VarFileType::U8>("weapon", SLE_OBJECT_ADDRESS(RtsShell, weapon)),
+	SaveLoad::Variable<VarFileType::U8>("owner", SLE_OBJECT_ADDRESS(RtsShell, owner)),
+	SaveLoad::Variable<VarFileType::U32>("order", SLE_OBJECT_ADDRESS(RtsShell, order)),
 };
 
 /** Description of a civilian within the savegame. */
@@ -588,6 +604,31 @@ struct RTSXChunkHandler : ChunkHandler {
 	}
 };
 
+/** Shells of the artillery in the air. */
+struct RTSAChunkHandler : ChunkHandler {
+	RTSAChunkHandler() : ChunkHandler("RTSA", ChunkType::Table) {}
+
+	void Save() const override
+	{
+		SlTableHeader(_shell_desc);
+		int index = 0;
+		for (RtsShell &shell : _rts_shells) {
+			SlSetArrayIndex(index++);
+			SlObject(&shell, _shell_desc);
+		}
+	}
+
+	void Load() const override
+	{
+		const std::vector<SaveLoad> slt = SlTableHeader(_shell_desc);
+		while (SlIterateArray() != -1) {
+			RtsShell shell;
+			SlObject(&shell, slt);
+			_rts_shells.push_back(shell);
+		}
+	}
+};
+
 static const RTSVChunkHandler RTSV;
 static const RTSQChunkHandler RTSQ;
 static const RTSSChunkHandler RTSS;
@@ -600,6 +641,7 @@ static const RTSNChunkHandler RTSN;
 static const RTSLChunkHandler RTSL;
 static const RTSRChunkHandler RTSR;
 static const RTSXChunkHandler RTSX;
+static const RTSAChunkHandler RTSA;
 static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSV,
 	RTSQ,
@@ -613,6 +655,7 @@ static const ChunkHandlerRef rts_chunk_handlers[] = {
 	RTSL,
 	RTSR,
 	RTSX,
+	RTSA,
 };
 
 /**
@@ -627,6 +670,7 @@ struct RtsStateCleaner : PoolBase {
 		_rts_house_damage.clear();
 		_rts_trenches.clear();
 		_rts_wrecks.clear();
+		_rts_shells.clear();
 		_rts_towns.clear();
 		_rts_ride_legs.clear();
 		RtsClearWays();

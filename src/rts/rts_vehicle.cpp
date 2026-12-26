@@ -46,6 +46,9 @@ static const RtsVehicleInfo _rts_vehicles[] = {
 	{ "tank",     600,              60,   40,  20,  72,    14,  8,     0,     150,   RtsWeapon::TankGun,  RtsWeapon::VehicleMg, true,   0 },
 	{ "car",      240,              8,    6,   4,   52,    5,   4,     0,     90,    RtsWeapon::VehicleMg, RtsWeapon::End,      false,  0 },
 	{ "apc",      300,              9,    7,   5,   64,    8,   5,     40,    70,    RtsWeapon::VehicleMg, RtsWeapon::End,      false,  RTS_MAX_SQUAD_SIZE },
+	/* The guns have no turret: the whole gun turns, the towed one slowly. */
+	{ "gun",      200,              4,    0,   0,   56,    24,  1,     0,     110,   RtsWeapon::FieldHowitzer, RtsWeapon::End,  false,  0, 12 * 37, 2 },
+	{ "spg",      360,              20,   12,  8,   68,    14,  1,     0,     130,   RtsWeapon::SelfPropelledHowitzer, RtsWeapon::End, false, 0, 2 * 37, 2 },
 };
 static_assert(std::size(_rts_vehicles) == to_underlying(RtsUnitType::End));
 
@@ -203,6 +206,23 @@ static Direction RtsTurnStep(Direction cur, Direction want)
 	return static_cast<Direction>((to_underlying(cur) + (diff <= 4 ? 1 : 7)) & 7);
 }
 
+/**
+ * Where the crew of a towed gun is. Only for the picture: the gun and its crew are one unit.
+ * @param v The gun.
+ * @return Position of each soldier relative to the gun, in RTS units.
+ */
+std::array<Point, 4> RtsGetGunCrew(const Soldier *v)
+{
+	/* Forward and right of the gun: at the wheels and the trail to push it, else behind it and next to the ammunition. */
+	static const std::array<Point, 4> pushing{{ {-36, 68}, {-36, -68}, {-100, 32}, {-100, -32} }};
+	static const std::array<Point, 4> firing{{ {-32, 44}, {-56, -36}, {-104, 8}, {-72, -100} }};
+	std::array<Point, 4> crew = v->deploy * 2 < RtsGetVehicleInfo(v->type).deploy_ticks ? pushing : firing;
+	const Point f = RtsDirectionVector(v->direction);
+	const Point r = RtsDirectionVector(ChangeDir(v->direction, DirDiff::Right90));
+	for (Point &p : crew) p = { (p.x * f.x + p.y * r.x) / 256, (p.x * f.y + p.y * r.y) / 256 };
+	return crew;
+}
+
 /** Run one game tick of a vehicle: turn, drive, and fight. */
 void Squad::VehicleTick()
 {
@@ -215,12 +235,28 @@ void Squad::VehicleTick()
 
 	if (v->turn_wait > 0) v->turn_wait--;
 
+	/* Guns deploy when they stand, and pack up before they drive. */
+	const bool artillery = RtsGetWeaponInfo(this->weapon).IsArtillery();
+	const uint16_t old_deploy = v->deploy;
+	if (this->state == SquadState::Idle) {
+		if (v->deploy < vi.deploy_ticks) v->deploy++;
+	} else {
+		v->deploy = v->deploy > vi.pack_speed ? v->deploy - vi.pack_speed : 0;
+	}
+
 	/* Where should the hull point? */
 	Direction want = v->direction;
 	int64_t dx, dy;
-	const bool driving = this->state == SquadState::Moving;
+	const bool driving = this->state == SquadState::Moving && v->deploy == 0;
+	bool aimed = false;
 	if (driving) {
 		if (RtsGetHeading(this, dx, dy)) want = RtsTurnTowards(v->direction, dx, dy);
+	} else if (artillery) {
+		int32_t ax, ay;
+		if (this->state == SquadState::Idle && this->GetArtilleryAim(ax, ay)) {
+			want = RtsTurnTowards(v->direction, ax - this->x, ay - this->y);
+			aimed = want == v->direction;
+		}
 	} else {
 		/* Standing: turn the thick front armour towards the enemy. */
 		const Squad *e = Squad::GetIfValid(this->enemy);
@@ -243,6 +279,7 @@ void Squad::VehicleTick()
 		v->x = this->x;
 		v->y = this->y;
 		v->moving = this->x != old_x || this->y != old_y;
+		if (v->moving) v->anim++;
 
 		const TileIndex tile = this->GetTile();
 		if (vi.crushes && v->moving && IsTileType(tile, TileType::Trees)) {
@@ -251,10 +288,14 @@ void Squad::VehicleTick()
 		}
 	}
 
-	RtsVehicleCombatTick(this, v);
+	if (artillery) {
+		RtsArtilleryCombatTick(this, v, aimed);
+	} else {
+		RtsVehicleCombatTick(this, v);
+	}
 
 	v->UpdateDrawCache();
-	if (v->direction != old_direction || v->turret != old_turret) v->MarkDirty();
+	if (v->direction != old_direction || v->turret != old_turret || v->deploy != old_deploy) v->MarkDirty();
 }
 
 /* ---------------------------------------------------------------------------------------------- */

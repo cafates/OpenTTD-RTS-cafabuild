@@ -10,14 +10,17 @@
 #ifndef WIDGETS_RTS_WIDGET_H
 #define WIDGETS_RTS_WIDGET_H
 
+/** Number of hire buttons in the window of a town or military building; no place offers more units. */
+static constexpr uint RTS_HIRE_BUTTONS = 5;
+
 /** Widgets of the #RtsPlaceWindow class: a town or a military building. */
 enum RtsPlaceWidgets : WidgetID {
 	WID_RP_CAPTION, ///< Caption of the window.
 	WID_RP_LOCATION, ///< Centre the main view on the place.
 	WID_RP_INFO, ///< Owner, condition, capture...
 	WID_RP_HIRE_SEL, ///< First of the containers of the hire buttons, one per button.
-	WID_RP_HIRE = WID_RP_HIRE_SEL + 4, ///< First of the hire buttons.
-	WID_RP_QUEUE_SEL = WID_RP_HIRE + 4, ///< Container of the queue and the rally point button.
+	WID_RP_HIRE = WID_RP_HIRE_SEL + RTS_HIRE_BUTTONS, ///< First of the hire buttons.
+	WID_RP_QUEUE_SEL = WID_RP_HIRE + RTS_HIRE_BUTTONS, ///< Container of the queue and the rally point button.
 	WID_RP_QUEUE, ///< Units in training.
 	WID_RP_RALLY, ///< Choose the rally point.
 	WID_RP_CLAIM_SEL, ///< Container of the button to choose the first town.

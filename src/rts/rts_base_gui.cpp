@@ -38,8 +38,6 @@
 
 #include "../safeguards.h"
 
-/** Number of hire buttons in the window; no place offers more units. */
-static constexpr uint RTS_HIRE_BUTTONS = 4;
 /** Lines of text in the information panel. */
 static constexpr uint RTS_INFO_LINES = 4;
 /** Lines of text in the information panel of a building with a stock. */
@@ -423,6 +421,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_rts_place_widgets = 
 	RTS_HIRE_BUTTON(1),
 	RTS_HIRE_BUTTON(2),
 	RTS_HIRE_BUTTON(3),
+	RTS_HIRE_BUTTON(4),
 	NWidget(NWID_SELECTION, Colours::Invalid, WID_RP_QUEUE_SEL),
 		NWidget(NWID_VERTICAL),
 			NWidget(WWT_PANEL, Colours::Brown, WID_RP_QUEUE), SetFill(1, 0), SetToolTip(STR_RTS_PLACE_QUEUE_TOOLTIP), EndContainer(),
@@ -436,6 +435,8 @@ static constexpr std::initializer_list<NWidgetPart> _nested_rts_place_widgets = 
 		NWidget(WWT_PUSHTXTBTN, Colours::Brown, WID_RP_LEAVE), SetFill(1, 0), SetStringTip(STR_RTS_PLACE_LEAVE, STR_RTS_PLACE_LEAVE_TOOLTIP),
 	EndContainer(),
 };
+
+static_assert(RTS_HIRE_BUTTONS == 5, "add or remove a RTS_HIRE_BUTTON above");
 
 #undef RTS_HIRE_BUTTON
 
