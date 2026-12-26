@@ -64,6 +64,27 @@ std::vector<RtsShell> _rts_shells;
 /* ---------------------------------------------------------------------------------------------- */
 
 /**
+ * Where to aim at a squad: the middle of its soldiers, who may stand away from the centre of the formation.
+ * @param sq The squad.
+ * @return The point in RTS units.
+ */
+Point RtsGetSquadMiddle(const Squad *sq)
+{
+	int64_t x = 0;
+	int64_t y = 0;
+	int64_t n = 0;
+	for (SoldierID id : sq->soldiers) {
+		const Soldier *s = Soldier::Get(id);
+		if (!s->IsAlive()) continue;
+		x += s->x;
+		y += s->y;
+		n++;
+	}
+	if (n == 0) return { sq->x, sq->y };
+	return { static_cast<int32_t>(x / n), static_cast<int32_t>(y / n) };
+}
+
+/**
  * Can a squad or vehicle look around? Not from inside something that moves.
  * @param sq The squad.
  * @param owner The side it should belong to.
@@ -107,7 +128,8 @@ bool RtsIsSquadSeen(Owner owner, const Squad *target)
 		/* The guns themselves "fight" what others see, that does not count. */
 		if (RtsCanSpot(sq, owner) && sq->enemy == target->index && !RtsGetWeaponInfo(sq->weapon).IsArtillery()) return true;
 	}
-	if (RtsIsPointSeen(owner, target->x, target->y)) return true;
+	const Point middle = RtsGetSquadMiddle(target);
+	if (RtsIsPointSeen(owner, middle.x, middle.y)) return true;
 	const Soldier *s = Soldier::Get(target->soldiers.front());
 	return !target->IsVehicle() && RtsIsPointSeen(owner, s->x, s->y);
 }
@@ -223,10 +245,11 @@ bool RtsCanShellPoint(Owner owner, int32_t gun_x, int32_t gun_y, int32_t x, int3
 bool RtsCanShellSquad(Owner owner, int32_t gun_x, int32_t gun_y, const Squad *target, const RtsWeaponInfo &wi, bool ordered)
 {
 	if (!RtsAreEnemies(owner, target->owner) || target->IsInside()) return false;
-	if (!RtsIsInArtilleryRange(gun_x, gun_y, target->x, target->y, wi)) return false;
-	const int64_t dist = RtsIntSqrt(static_cast<uint64_t>(RtsDistanceSquared(gun_x, gun_y, target->x, target->y)));
-	if (RtsIsOwnSideNear(owner, target->x, target->y, wi.splash_radius + RtsShellSpread(dist, wi))) return false;
-	if (!ordered && RtsIsSpared(owner, target->x, target->y)) return false;
+	const Point middle = RtsGetSquadMiddle(target);
+	if (!RtsIsInArtilleryRange(gun_x, gun_y, middle.x, middle.y, wi)) return false;
+	const int64_t dist = RtsIntSqrt(static_cast<uint64_t>(RtsDistanceSquared(gun_x, gun_y, middle.x, middle.y)));
+	if (RtsIsOwnSideNear(owner, middle.x, middle.y, wi.splash_radius + RtsShellSpread(dist, wi))) return false;
+	if (!ordered && RtsIsSpared(owner, middle.x, middle.y)) return false;
 	return RtsIsSquadSeen(owner, target);
 }
 
@@ -452,8 +475,9 @@ bool Squad::GetArtilleryAim(int32_t &x, int32_t &y) const
 {
 	const RtsWeaponInfo &wi = RtsGetWeaponInfo(this->weapon);
 	if (const Squad *e = Squad::GetIfValid(this->enemy); e != nullptr) {
-		x = e->x;
-		y = e->y;
+		const Point middle = RtsGetSquadMiddle(e);
+		x = middle.x;
+		y = middle.y;
 	} else if (this->fire_tile == INVALID_TILE || !RtsGetFireOrderPoint(this, this->x, this->y, x, y)) {
 		return false;
 	}
