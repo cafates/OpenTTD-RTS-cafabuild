@@ -50,6 +50,7 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	uint8_t turret_wait = 0; ///< Vehicle: ticks until the turret can turn again.
 	uint8_t second_burst = 0; ///< Vehicle: shots left in the current burst of the second weapon.
 	uint16_t second_cooldown = 0; ///< Vehicle: ticks until the second weapon may shoot again.
+	uint16_t deploy = 0; ///< Gun: how far it is deployed, in ticks, see RtsVehicleInfo::deploy_ticks.
 	VehicleID seat = VehicleID::Invalid(); ///< The part of a train or road vehicle where he has a seat. Counted in Vehicle::rts_troops.
 	bool seated = false; ///< Does he sit there already? Otherwise he is still running to it.
 
@@ -163,6 +164,7 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	Point GetSoldierSpot(const Soldier *s) const;
 	bool IsInFiringLine() const;
 	void GetThreatPoint(int32_t &tx, int32_t &ty) const;
+	bool GetArtilleryAim(int32_t &x, int32_t &y) const;
 	void Tick();
 	void Stop();
 	void ClearOrders();
@@ -176,6 +178,7 @@ private:
 	void PlanPath();
 	void Advance(int remaining);
 	void VehicleTick();
+	void ArtilleryThink();
 	void GetAboard();
 	void FollowBoardOrder();
 	void UpdateFacing();

@@ -80,6 +80,8 @@ static const RtsHireInfo _rts_hires[] = {
 	{ "tank",     STR_RTS_HIRE_TANK,       30000, 45 * SECOND, RtsUnitType::Tank,        RtsWeapon::TankGun,    1,                     { 60, 30 } },
 	{ "car",      STR_RTS_HIRE_CAR,        12000, 25 * SECOND, RtsUnitType::ArmouredCar, RtsWeapon::VehicleMg,  1,                     { 24, 12 } },
 	{ "apc",      STR_RTS_HIRE_APC,        15000, 30 * SECOND, RtsUnitType::Apc,         RtsWeapon::VehicleMg,  1,                     { 30, 15 } },
+	{ "gun",      STR_RTS_HIRE_GUN,        10000, 30 * SECOND, RtsUnitType::FieldGun,    RtsWeapon::FieldHowitzer, 1,                  { 20, 10 } },
+	{ "spg",      STR_RTS_HIRE_SPG,        40000, 55 * SECOND, RtsUnitType::SelfPropelledGun, RtsWeapon::SelfPropelledHowitzer, 1,     { 80, 40 } },
 };
 static_assert(std::size(_rts_hires) == to_underlying(RtsHire::End));
 
@@ -204,7 +206,7 @@ std::optional<RtsHire> RtsParseHire(std::string_view name)
 std::span<const RtsHire> RtsGetHireOptions(RtsBuildingType type)
 {
 	static const RtsHire barracks[] = { RtsHire::Rifles, RtsHire::Smgs, RtsHire::MachineGuns, RtsHire::Launchers };
-	static const RtsHire workshop[] = { RtsHire::Tank, RtsHire::ArmouredCar, RtsHire::Apc };
+	static const RtsHire workshop[] = { RtsHire::Tank, RtsHire::ArmouredCar, RtsHire::Apc, RtsHire::FieldGun, RtsHire::SelfPropelledGun };
 	switch (type) {
 		case RtsBuildingType::Barracks: return barracks;
 		case RtsBuildingType::Workshop: return workshop;

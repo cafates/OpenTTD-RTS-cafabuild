@@ -21,6 +21,7 @@
 #include "../window_type.h"
 
 struct Window;
+struct RtsShell;
 
 /* Selection. */
 void RtsDeselectSquad(SquadID squad_id);
@@ -38,6 +39,13 @@ EventState RtsHandleMouseLoop();
 void RtsOnViewportRightClick(const Window *w, const Viewport &vp, int x, int y);
 EventState RtsHandleKeypress(uint16_t keycode);
 
+/* Artillery, see rts_artillery_gui.cpp. */
+void RtsMarkShellDirty(const RtsShell &shell);
+void RtsUpdateArtilleryRanges();
+void RtsDrawArtillery(const Viewport &vp);
+void RtsExplainArtilleryOrder(int32_t x, int32_t y, const Squad *target, const std::vector<SquadID> &squads);
+
+void RtsDrawBar(const Viewport &vp, const Point &pt, int size, uint part, uint full, PixelColour colour);
 void RtsMarkRallyDirty(TileIndex tile);
 void RtsMarkWayBarDirty(int32_t x, int32_t y);
 TileIndex RtsFindWayAt(const Viewport &vp, int x, int y);

@@ -109,6 +109,33 @@ PICTURES = [
         'XX.XX.XX.XXXX.XXXX...',
         '.XXXXXXXXXXX...XX....',
     ],
+    # Towed gun: a big wheel, the barrel up, the trail on the ground.
+    [
+        '...................XX',
+        '................XXXXX',
+        '......XX.....XXXXXX..',
+        '......XX..XXXXXX.....',
+        '......XXXXXXX........',
+        '....XXXXXXXX.........',
+        '...XXX....XXX........',
+        '.XXXX......XX........',
+        'XX.XX..XX..XX........',
+        'X..XXX....XXX........',
+        '.....XXXXXX..........',
+    ],
+    # Self-propelled gun: the same barrel on tracks.
+    [
+        '...................XX',
+        '................XXXXX',
+        '..XXXXXX.....XXXXXX..',
+        '..XXXXXXXXXXXXXX.....',
+        '..XXXXXXXXXXX........',
+        '..XXXXXXXXXXXXXXXX...',
+        '.....................',
+        '.XXXXXXXXXXXXXXXXXX..',
+        'XX.XX.XX.XX.XX.XX.XX.',
+        '.XXXXXXXXXXXXXXXXXX..',
+    ],
 ]
 
 

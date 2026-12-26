@@ -314,6 +314,26 @@ def far_boom(rng):
     return far(explosion(rng), 320, rng, 0.9)
 
 
+def howitzer(rng):
+    """Deeper and longer than the gun of a tank."""
+    length = 2.2
+    x = 0.5 * rush(rng, length, 700, 5000) * fade(length, 0.016, 0.0003)
+    x += 1.4 * rush(rng, length, 90, 1000) * fade(length, 0.16)
+    x += 0.75 * sweep(length, 105, 34, 0.08) * fade(length, 0.32, 0.001)
+    x += 0.4 * rush(rng, length, 70, 500) * fade(length, 0.7, 0.03)
+    return finish(echoes(x, rng, 0.16, 4, 0.18, 0.36, 700), 1.0, 2.6)
+
+
+def incoming(rng):
+    """A shell comes down: a whistle that falls and swells until it lands."""
+    length = 0.95
+    t = times(length)
+    f = 1500 * rng.uniform(0.9, 1.1) - 900 * (t / length) ** 1.4
+    whistle = np.sin(2 * np.pi * np.cumsum(f) / RATE) + 0.35 * np.sin(4 * np.pi * np.cumsum(f) / RATE)
+    x = 0.6 * whistle + 0.7 * rush(rng, length, 600, 2600)
+    return finish(x * (t / length) ** 1.6, 0.5, 1.0)
+
+
 # Name, function, number of variants. Must match RtsSound in src/rts/rts_type.h and _rts_sounds in src/rts/rts_sound.cpp.
 SOUNDS = [
     ("rifle", rifle, 4),
@@ -332,6 +352,8 @@ SOUNDS = [
     ("collapse", collapse, 2),
     ("far_shot", far_shot, 3),
     ("far_boom", far_boom, 2),
+    ("howitzer", howitzer, 2),
+    ("incoming", incoming, 3),
 ]
 
 

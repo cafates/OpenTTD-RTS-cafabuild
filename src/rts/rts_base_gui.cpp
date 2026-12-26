@@ -39,7 +39,7 @@
 #include "../safeguards.h"
 
 /** Number of hire buttons in the window; no place offers more units. */
-static constexpr uint RTS_HIRE_BUTTONS = 4;
+static constexpr uint RTS_HIRE_BUTTONS = 5;
 /** Lines of text in the information panel. */
 static constexpr uint RTS_INFO_LINES = 4;
 /** Lines of text in the information panel of a building with a stock. */

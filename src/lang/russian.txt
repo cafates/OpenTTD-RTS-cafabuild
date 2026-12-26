@@ -6359,7 +6359,10 @@ STR_ERROR_RTS_CAN_T_BLOW_UP                                     :Не удало
 STR_ERROR_RTS_CAN_T_REPAIR                                      :Не удалось это починить...
 STR_ERROR_RTS_NO_WAY_HERE                                       :здесь нет ни дороги, ни рельсов, ни моста
 STR_ERROR_RTS_BROKEN_ALREADY                                    :это уже разрушено
-STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :разрушить дорогу, рельсы или мост издалека могут только танки и гранатомётчики
+STR_ERROR_RTS_NEEDS_EXPLOSIVES                                  :разрушить дорогу, рельсы или мост издалека могут только танки, гранатомётчики и артиллерия
+STR_ERROR_RTS_NOT_WITH_ARTILLERY                                :артиллерия не стреляет по отдельным людям
+STR_ERROR_RTS_ARTILLERY_NOT_SEEN                                :{WHITE}Цель никто не видит. Артиллерия откроет огонь, как только кто-то из ваших подойдёт и увидит её
+STR_ERROR_RTS_ARTILLERY_TOO_CLOSE                               :{WHITE}Цель слишком близко для артиллерии
 STR_NEWS_RTS_TRAIN_RAMS                                         :{BLACK}{VEHICLE} таранит военную технику ({STRING}) и получает повреждения!
 STR_NEWS_RTS_BRIDGE_DESTROYED                                   :{BIG_FONT}{BLACK}Мост разрушен!{}Инженеры могут его починить
 STR_NEWS_RTS_RAILWAY_BROKEN                                     :{BLACK}Железная дорога разрушена! Инженеры могут её починить
@@ -6383,6 +6386,8 @@ STR_RTS_HIRE_ENGINEERS                                          :Инженер�
 STR_RTS_HIRE_TANK                                               :Танк
 STR_RTS_HIRE_CAR                                                :Броневик
 STR_RTS_HIRE_APC                                                :БТР
+STR_RTS_HIRE_GUN                                                :Буксируемая гаубица
+STR_RTS_HIRE_SPG                                                :САУ
 STR_RTS_HIRE_BUTTON                                             :{STRING}: {CURRENCY_LONG}, {NUM} с, затем {CURRENCY_LONG} в минуту
 STR_RTS_HIRE_TOOLTIP                                            :{BLACK}Нанять. Деньги списываются сразу, а отряд выходит отсюда, когда будет готов. Дальше он каждую минуту стоит денег, с потерями меньше
 STR_RTS_PLACE_TOWN_CAPTION                                      :{WHITE}{TOWN}

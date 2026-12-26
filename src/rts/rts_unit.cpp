@@ -31,6 +31,7 @@
 #include "../zoom_func.h"
 #include "../timer/timer_game_tick.h"
 #include "rts_unit.h"
+#include "rts_artillery.h"
 #include "rts_building.h"
 #include "rts_civilian.h"
 #include "rts_combat.h"
@@ -833,9 +834,13 @@ void Squad::Tick()
 		this->PlanPath();
 	}
 
-	this->UpdateEnemy();
-	this->FollowTarget();
-	RtsSquadFollowFireOrder(this);
+	if (RtsGetWeaponInfo(this->weapon).IsArtillery()) {
+		this->ArtilleryThink();
+	} else {
+		this->UpdateEnemy();
+		this->FollowTarget();
+		RtsSquadFollowFireOrder(this);
+	}
 
 	if (this->IsVehicle()) {
 		this->VehicleTick();
@@ -1033,6 +1038,7 @@ void RtsGameTick()
 	}
 	RtsVehiclesMeetPeople();
 	RtsTrainsRamVehicles();
+	RtsShellTick();
 	RtsWayTick();
 	RtsBuildingTick();
 	RtsRemoveDeadSoldiers();
@@ -1058,7 +1064,7 @@ void RtsGameTick()
 uint32_t RtsSyncChecksum()
 {
 	if (Squad::GetNumItems() == 0 && Civilian::GetNumItems() == 0 && _rts_house_damage.empty() && _rts_trenches.empty() && _rts_wrecks.empty() &&
-			RtsBuilding::GetNumItems() == 0 && _rts_towns.empty() && _rts_ways.empty() && _rts_charges.empty()) return 0;
+			RtsBuilding::GetNumItems() == 0 && _rts_towns.empty() && _rts_ways.empty() && _rts_charges.empty() && _rts_shells.empty()) return 0;
 
 	uint32_t hash = 2166136261U; // FNV-1a
 	auto mix = [&hash](uint32_t v) {
@@ -1136,10 +1142,11 @@ uint32_t RtsSyncChecksum()
 		mix(s->turret_wait);
 		mix(s->second_burst);
 		mix(s->second_cooldown);
+		mix(s->deploy);
 		mix(s->seat.base());
 		mix(s->seated);
 	}
-	hash = RtsWayChecksum(RtsRideChecksum(hash));
+	hash = RtsShellChecksum(RtsWayChecksum(RtsRideChecksum(hash)));
 	return RtsTownChecksum(RtsBuildingChecksum(RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))))));
 }
 
@@ -1162,6 +1169,7 @@ void RtsChangeOwnership(CompanyID old_owner, CompanyID new_owner)
 	}
 	RtsTownsChangeOwnership(old_owner, new_owner);
 	RtsWaysChangeOwnership(old_owner, new_owner);
+	RtsShellsChangeOwnership(old_owner, new_owner);
 }
 
 /** Rebuild the caches of the units after loading a game (or joining a network game). */
@@ -1193,6 +1201,7 @@ void RtsAfterLoad()
 		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
 	RtsWaysAfterLoad();
+	RtsShellsAfterLoad();
 	RtsBuildingAfterLoad();
 	RtsTownAfterLoad();
 	for (Squad *sq : Squad::Iterate()) {

@@ -12,6 +12,9 @@
 
 #include "rts_type.h"
 #include "../house_type.h"
+#include "../core/geometry_type.hpp"
+
+struct RtsShell;
 
 /**
  * Properties of a weapon. Times are in game ticks (about 37 per second),
@@ -32,9 +35,12 @@ struct RtsWeaponInfo {
 	uint16_t splash_radius; ///< Explosive weapons: how far the explosion hurts people, in RTS units; 0 for bullets.
 	uint8_t splash_damage; ///< Explosive weapons: damage in the middle of the explosion.
 	RtsSound sound; ///< Sound of a shot.
+	int32_t min_range = 0; ///< Artillery: it cannot shoot at anything closer than this. 0 for all weapons that fire straight ahead.
 
 	/** @return Does it shoot explosives instead of bullets? */
 	constexpr bool IsExplosive() const { return this->splash_radius != 0; }
+	/** @return Does it fire high over everything, see rts_artillery.h? */
+	constexpr bool IsArtillery() const { return this->min_range != 0; }
 };
 
 const RtsWeaponInfo &RtsGetWeaponInfo(RtsWeapon weapon);
@@ -49,6 +55,9 @@ bool RtsSoldierHasEnemyTarget(const Squad *sq, const Soldier *s);
 void RtsSquadFollowFireOrder(Squad *sq);
 void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, CivilianID aim_civ, const Soldier *spare);
 void RtsDestroyVehicle(Vehicle *v);
+bool RtsGetFireOrderPoint(const Squad *sq, int32_t from_x, int32_t from_y, int32_t &x, int32_t &y);
+Point RtsMuzzle(const Soldier *s);
+void RtsShellLands(const RtsShell &shell, bool own);
 
 /** Damage taken by a house from stray bullets. Part of the game state. */
 struct RtsHouseDamage {

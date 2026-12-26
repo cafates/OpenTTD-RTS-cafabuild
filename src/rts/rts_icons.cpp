@@ -157,6 +157,7 @@ void RtsUpdateIcons()
 {
 	if (HasModalProgress()) return;
 	RtsUpdateRidePaths();
+	RtsUpdateArtilleryRanges();
 
 	std::vector<RtsIcon> icons;
 	icons.reserve(Squad::GetNumItems());

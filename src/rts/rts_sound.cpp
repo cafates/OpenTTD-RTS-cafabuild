@@ -78,6 +78,8 @@ static constexpr RtsSoundInfo _rts_sounds[] = {
 	{ 2,        215,  150, RTS_SP_BLAST, RtsSound::FarBoom }, // Collapse
 	{ 3,      180, 90, RTS_SP_SHOT,  RtsSound::End },     // FarShot
 	{ 2,      210, 200, RTS_SP_BLAST, RtsSound::End },     // FarBoom
+	{ 2,        230,  110, RTS_SP_BLAST, RtsSound::FarBoom }, // Howitzer
+	{ 3,        150,  150, RTS_SP_SHOT,  RtsSound::End },     // Incoming
 };
 static_assert(std::size(_rts_sounds) == to_underlying(RtsSound::End));
 

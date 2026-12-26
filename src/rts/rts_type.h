@@ -37,6 +37,8 @@ enum class RtsUnitType : uint8_t {
 	Tank = 1, ///< Tank: thick armour, a gun and a machine gun; flattens trees and runs over people.
 	ArmouredCar = 2, ///< Armoured car: fast on roads, thin armour, a machine gun.
 	Apc = 3, ///< Armoured personnel carrier: carries a squad, thin armour, a machine gun.
+	FieldGun = 4, ///< Towed howitzer, pushed by its crew: cheap, slow, needs time to deploy before it fires.
+	SelfPropelledGun = 5, ///< Howitzer on tracks: dear, fast, ready to fire soon after it stops.
 	End, ///< End marker.
 };
 
@@ -76,6 +78,8 @@ enum class RtsWeapon : uint8_t {
 	InfantryEnd, ///< Number of infantry weapons; the weapons after it belong to vehicles.
 	TankGun = InfantryEnd, ///< Gun of a tank: explosive shells.
 	VehicleMg, ///< Machine gun of a vehicle.
+	FieldHowitzer, ///< Towed howitzer: indirect fire, see rts_artillery.h.
+	SelfPropelledHowitzer, ///< Howitzer on tracks: indirect fire.
 	End, ///< End marker.
 };
 
@@ -105,6 +109,8 @@ enum class RtsHire : uint8_t {
 	Tank = 5, ///< Tank.
 	ArmouredCar = 6, ///< Armoured car.
 	Apc = 7, ///< Armoured personnel carrier.
+	FieldGun = 8, ///< Towed howitzer.
+	SelfPropelledGun = 9, ///< Howitzer on tracks.
 	End, ///< End marker.
 };
 
@@ -138,6 +144,8 @@ enum class RtsSound : uint8_t {
 	Collapse, ///< A house comes down.
 	FarShot, ///< Shot outside the screen.
 	FarBoom, ///< Gun or explosion outside the screen.
+	Howitzer, ///< Shot of the artillery.
+	Incoming, ///< Shell of the artillery just before it lands.
 	End, ///< End marker.
 };
 
