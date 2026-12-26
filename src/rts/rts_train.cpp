@@ -518,9 +518,10 @@ static int RtsRemainingWay(const Squad *sq, const Train *front)
  * How much free track is there between a train and the next one ahead?
  * An armoured train looks for all other trains, and all others only for the armoured ones.
  * @param consist The front engine of the train.
+ * @param[out] blocker If not \c nullptr, the nearest car of the other train.
  * @return The free track in world pixels, or INT_MAX if no train is near.
  */
-static int RtsGetGapAhead(const Train *consist)
+static int RtsGetGapAhead(const Train *consist, const Train **blocker = nullptr)
 {
 	const bool armoured = RtsIsArmouredCar(consist);
 	const Train *front = consist->GetMovingFront();
@@ -545,12 +546,22 @@ static int RtsGetGapAhead(const Train *consist)
 			const int dx = t->x_pos - front->x_pos;
 			const int dy = t->y_pos - front->y_pos;
 			if ((here || wormhole) && dx * dir.x + dy * dir.y <= 0) continue; // Behind it.
-			gap = std::min(gap, std::max({std::abs(dx), std::abs(dy), between}) - RTS_CAR_LENGTH);
+			const int distance = std::max({std::abs(dx), std::abs(dy), between}) - RTS_CAR_LENGTH;
+			if (distance >= gap) continue;
+			gap = distance;
+			if (blocker != nullptr) *blocker = t;
 		}
 		return gap;
 	};
 
 	TileIndex tile = front->tile;
+	if (front->track == Track::Depot) {
+		/* Another train that is just leaving the depot is on the same spot. */
+		for (const Vehicle *v : VehiclesOnTile(tile)) {
+			if (v->type != VehicleType::Train || v->First() == consist || Train::From(v)->track == Track::Depot) continue;
+			if (armoured || RtsIsArmouredCar(v)) return 0;
+		}
+	}
 	int gap = front->track == Track::Depot ? INT_MAX : look_at(tile, td, true, 0);
 	int between = 0;
 	CFollowTrackRail ft(consist);
@@ -608,7 +619,7 @@ int RtsLimitTrainSpeed(const Train *consist, int max_speed)
 		const Squad *sq = RtsGetTrainSquad(consist);
 		if (sq != nullptr && sq->state == SquadState::Moving) {
 			const int left = RtsRemainingWay(sq, consist->GetMovingFront());
-			if (left < RTS_TRAIN_SPEED) max_speed = std::min(max_speed, 15 + std::max(left, 0));
+			if (left < RTS_TRAIN_SPEED) max_speed = std::min(max_speed, 30 + std::max(left, 0));
 		}
 	}
 	const int gap = RtsGetGapAhead(consist);
@@ -621,7 +632,7 @@ void RtsCollectArmouredTrains()
 {
 	_rts_armoured_tiles.clear();
 	for (const Train *t : Train::Iterate()) {
-		if (!RtsIsArmouredCar(t) || t->track == Track::Depot) continue;
+		if (!RtsIsArmouredCar(t)) continue;
 		if (std::ranges::find(_rts_armoured_tiles, t->tile) == _rts_armoured_tiles.end()) _rts_armoured_tiles.push_back(t->tile);
 		/* In a tunnel or on a bridge it has the tile where it entered it. */
 		if (t->track == Track::Wormhole) _rts_armoured_tiles.push_back(GetOtherTunnelBridgeEnd(t->tile));
@@ -911,7 +922,17 @@ void Squad::DriveTrain(Train *t)
 		this->stalled = 0;
 	} else if (++this->stalled >= RTS_STALLED_TICKS) {
 		this->stalled = 0;
-		if (this->train_legs > 0) this->train_legs--;
+		/* Another train that wants to pass in the opposite direction makes room, or both would wait forever. */
+		const Train *blocker = nullptr;
+		if (RtsGetGapAhead(t, &blocker) <= RTS_TRAIN_GAP && blocker != nullptr && !RtsIsArmouredCar(blocker)) {
+			Train *other = Train::From(const_cast<Train *>(blocker)->First());
+			if (other->GetMovingFront() == blocker && other->cur_speed == 0 && !other->vehstatus.Any({VehState::Stopped, VehState::Crashed}) && !other->current_order.IsType(OT_LOADING)) {
+				other->flags.Set(VehicleRailFlag::Reversing);
+			}
+		}
+		/* It gives up after a while when an armoured train is parked in the only way, but not when something is only passing by. */
+		const Squad *parked = blocker != nullptr && RtsIsArmouredCar(blocker) ? RtsGetTrainSquad(blocker->First()) : nullptr;
+		if (this->train_legs > 0 && (parked == nullptr || parked->state != SquadState::Idle)) this->train_legs--;
 		this->state = SquadState::NeedPath;
 	}
 }
@@ -1002,8 +1023,9 @@ static void RtsTrainGunTick(Squad *sq, Soldier *s, bool standing)
 	const Squad *enemy = t == nullptr ? nullptr : Squad::GetIfValid(t->squad);
 	bool aiming = false;
 	if (enemy != nullptr) {
-		x = enemy->x;
-		y = enemy->y;
+		const Point middle = RtsGetSquadMiddle(enemy);
+		x = middle.x;
+		y = middle.y;
 		aiming = true;
 	} else if (standing) {
 		aiming = get_order(x, y);

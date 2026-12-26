@@ -16,6 +16,7 @@
 #include "../command_func.h"
 #include "../company_func.h"
 #include "../gfx_func.h"
+#include "../sound_func.h"
 #include "../strings_func.h"
 #include "../tile_map.h"
 #include "../window_func.h"

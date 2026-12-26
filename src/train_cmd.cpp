@@ -2386,7 +2386,7 @@ static bool CheckTrainStayInDepot(Train *v)
 
 	SigSegState seg_state;
 
-	if (RtsIsArmouredCar(v) && RtsIsTrackOccupied(v)) return true; // OpenTTD RTS
+	if (RtsIsTrackOccupied(v)) return true; // OpenTTD RTS
 
 	if (v->force_proceed == TFP_NONE && !RtsIsArmouredCar(v)) { // OpenTTD RTS: armoured trains do not care about signals.
 		/* force proceed was not pressed */
