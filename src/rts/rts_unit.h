@@ -18,6 +18,8 @@
 #include "../vehicle_type.h"
 #include "../core/geometry_type.hpp"
 
+struct Train;
+
 using SquadPool = Pool<Squad, SquadID, 16>;
 extern SquadPool _squad_pool;
 
@@ -53,9 +55,10 @@ struct Soldier : SoldierPool::PoolItem<&_soldier_pool> {
 	uint16_t deploy = 0; ///< Gun: how far it is deployed, in ticks, see RtsVehicleInfo::deploy_ticks.
 	VehicleID seat = VehicleID::Invalid(); ///< The part of a train or road vehicle where he has a seat. Counted in Vehicle::rts_troops.
 	bool seated = false; ///< Does he sit there already? Otherwise he is still running to it.
+	VehicleID car = VehicleID::Invalid(); ///< Armoured train: the part of the train this is, see rts_train.h.
 
 	/* Copies of the state of the squad, for speed: not saved, restored after loading. */
-	RtsUnitType type = RtsUnitType::Infantry; ///< Same as Squad::type.
+	RtsUnitType type = RtsUnitType::Infantry; ///< Same as Squad::type, except for the cars of an armoured train, where it is saved.
 	bool aboard = false; ///< Is he inside a carrier (see Squad::carrier), a train or a road vehicle (see #seated)?
 	bool in_bunker = false; ///< Is he inside a pillbox (see Squad::bunker)? He can shoot and be hit there, but is not drawn.
 
@@ -139,6 +142,12 @@ struct Squad : SquadPool::PoolItem<&_squad_pool> {
 	uint16_t ride_wait = 0; ///< Ticks spent waiting, getting in, or inside a vehicle that does not move.
 	uint16_t ride_limit = 0; ///< The squad walks after waiting this long at the station.
 
+	/* An armoured train, see rts_train.h. Its #path starts where its front is, and ends where it arrives or reverses. */
+	std::vector<uint8_t> path_dirs{}; ///< Track direction on every tile of #path.
+	bool last_leg = false; ///< Does it arrive at the end of #path? Otherwise it reverses there.
+	uint8_t train_legs = 0; ///< Number of paths planned for the current order, so it does not drive back and forth forever.
+	uint16_t stalled = 0; ///< Ticks it could not drive on.
+
 	Squad(SquadID index) : SquadPool::PoolItem<&_squad_pool>(index) {}
 	Squad(SquadID index, CompanyID owner, RtsWeapon weapon, int32_t x, int32_t y) :
 		SquadPool::PoolItem<&_squad_pool>(index), owner(owner), weapon(weapon), x(x), y(y), seg_x(x), seg_y(y) {}
@@ -179,6 +188,10 @@ private:
 	void Advance(int remaining);
 	void VehicleTick();
 	void ArtilleryThink();
+	void TrainTick();
+	void PlanTrain();
+	void DriveTrain(Train *t);
+	void TrainFollowTarget();
 	void GetAboard();
 	void FollowBoardOrder();
 	void UpdateFacing();

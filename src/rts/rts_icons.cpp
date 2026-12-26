@@ -71,6 +71,13 @@ static std::optional<Point> RtsGetIconPos(const Squad *sq)
 		return Point{ seat.x, seat.y - RTS_ICON_ABOVE_SOLDIER * RTS_ZB };
 	}
 
+	if (sq->type == RtsUnitType::Train) {
+		/* A long train on a slope or in a curve: the icon belongs to the locomotive. */
+		const Soldier *engine = Soldier::Get(sq->soldiers.front());
+		if (!engine->IsOnMap()) return std::nullopt; // In a tunnel or depot.
+		return Point{ engine->screen.x, engine->screen.y - RTS_ICON_ABOVE_VEHICLE * RTS_ZB };
+	}
+
 	std::vector<int> xs;
 	std::vector<int> ys;
 	for (SoldierID id : sq->soldiers) {

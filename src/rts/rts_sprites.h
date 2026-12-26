@@ -76,6 +76,8 @@ static constexpr uint RTS_BUILDING_STAGES = 3;
 static constexpr int RTS_ICON_TIP_HEIGHT = 4;
 /** Number of kinds of vehicles. */
 static constexpr uint RTS_VEHICLE_TYPES = to_underlying(RtsUnitType::End) - 1;
+/** Number of icons of vehicles: a train has a single one. */
+static constexpr uint RTS_VEHICLE_ICONS = to_underlying(RtsUnitType::Train);
 
 /**
  * First soldier sprite (sprite 0 of rts.grf is the sprite count).
@@ -129,7 +131,7 @@ static constexpr SpriteID SPR_RTS_BUILDING = SPR_RTS_TOWN_FLAG + 1;
  */
 static constexpr SpriteID SPR_RTS_ICON = SPR_RTS_BUILDING + to_underlying(RtsBuildingType::End) * RTS_BUILDING_STAGES;
 /** What a squad rides on, drawn right of its icon at the same anchor: train, road vehicle. */
-static constexpr SpriteID SPR_RTS_RIDE_ICON = SPR_RTS_ICON + to_underlying(RtsWeapon::InfantryEnd) + RTS_VEHICLE_TYPES;
+static constexpr SpriteID SPR_RTS_RIDE_ICON = SPR_RTS_ICON + to_underlying(RtsWeapon::InfantryEnd) + RTS_VEHICLE_ICONS;
 /** Explosion of a shell or rocket. Add the frame. */
 static constexpr SpriteID SPR_RTS_EXPLOSION = SPR_RTS_RIDE_ICON + 2;
 /** Explosion of a vehicle. Add the frame. */

@@ -399,6 +399,7 @@ enum class Commands : uint8_t {
 	RtsClaimTown, ///< choose the first town of a company
 	RtsDemolish, ///< order engineers to blow up a road, track or bridge
 	RtsRepairWay, ///< order engineers to repair a road, track or bridge
+	RtsBuyTrain, ///< buy an armoured train in a rail depot
 
 	End, ///< @important Must ALWAYS be on the end of this list!! (period)
 };

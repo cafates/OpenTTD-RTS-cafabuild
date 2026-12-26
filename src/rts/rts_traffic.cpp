@@ -38,6 +38,7 @@
 #include "rts_pathfind.h"
 #include "rts_sound.h"
 #include "rts_traffic.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -63,6 +64,10 @@ static constexpr int RTS_TRAFFIC_Z_DIFF = 7;
 static constexpr uint RTS_RAM_DAMAGE_TANK = 40;
 /** Reliability a train loses when it rams a lighter vehicle, in percent. */
 static constexpr uint RTS_RAM_DAMAGE_LIGHT = 20;
+/** Hit points an armoured train loses when it rams a tank. */
+static constexpr uint RTS_RAM_LOSS_TANK = 150;
+/** Hit points an armoured train loses when it rams a lighter vehicle. */
+static constexpr uint RTS_RAM_LOSS_LIGHT = 60;
 /** Military vehicles look this far along their way for tracks they have to cross at once (tiles). */
 static constexpr int RTS_CROSSING_LOOK_AHEAD = 24;
 /** Extra time for military vehicles to get off the track in time (ticks). */
@@ -116,9 +121,10 @@ static bool RtsIsTrackTile(TileIndex tile)
 /** Make the list of military vehicles that may block the traffic. Called before the vehicles of the companies move. */
 void RtsCollectRoadblocks()
 {
+	RtsCollectArmouredTrains();
 	_rts_roadblocks.clear();
 	for (const Squad *sq : Squad::Iterate()) {
-		if (!sq->IsVehicle() || sq->soldiers.empty()) continue;
+		if (!sq->IsVehicle() || sq->type == RtsUnitType::Train || sq->soldiers.empty()) continue;
 		const Soldier *v = Soldier::Get(sq->soldiers.front());
 		if (!v->IsOnMap()) continue;
 		_rts_roadblocks.push_back({ v->x, v->y, RtsGroundPixelZ(v->WorldX(), v->WorldY()), RtsGetVehicleInfo(sq->type).radius, RtsIsTrackTile(v->GetTile()) });
@@ -296,10 +302,14 @@ static void RtsRam(Train *consist, const Squad *sq, Soldier *v)
 	v->hp = 0; // It blows up at the end of this tick.
 	v->MarkDirty();
 
+	/* An armoured train drives on, but it is damaged too. */
+	Squad *train = RtsIsArmouredCar(consist) ? Squad::GetIfValid(consist->rts_squad) : nullptr;
+	if (train != nullptr) RtsLoseHp(Soldier::Get(train->soldiers.front()), sq->type == RtsUnitType::Tank ? RTS_RAM_LOSS_TANK : RTS_RAM_LOSS_LIGHT);
+
 	const uint loss = 0x10000 * (sq->type == RtsUnitType::Tank ? RTS_RAM_DAMAGE_TANK : RTS_RAM_DAMAGE_LIGHT) / 100;
 	consist->reliability = static_cast<uint16_t>(consist->reliability > loss ? consist->reliability - loss : 1);
 	consist->cur_speed /= 2;
-	if (consist->breakdown_ctr != 1) {
+	if (consist->breakdown_ctr != 1 && train == nullptr) {
 		consist->breakdown_ctr = 2; // Breaks down in the next tick.
 		consist->breakdown_delay = static_cast<uint8_t>(0x80 + GB(Random(), 0, 7));
 	}
@@ -320,7 +330,7 @@ void RtsTrainsRamVehicles()
 		if (front->vehstatus.Test(VehState::Hidden)) continue;
 		const Point dir = RtsDirectionVector(front->GetMovingDirection());
 		for (const Squad *sq : Squad::Iterate()) {
-			if (!sq->IsVehicle() || sq->soldiers.empty()) continue;
+			if (!sq->IsVehicle() || sq->type == RtsUnitType::Train || sq->soldiers.empty()) continue;
 			Soldier *v = Soldier::Get(sq->soldiers.front());
 			if (!v->IsOnMap()) continue;
 			const int radius = RtsGetVehicleInfo(sq->type).radius;

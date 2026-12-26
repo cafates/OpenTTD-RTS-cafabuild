@@ -34,6 +34,7 @@
 #include "train_cmd.h"
 #include "vehicle_cmd.h"
 #include "core/geometry_func.hpp"
+#include "rts/rts_train.h"
 
 #include "widgets/depot_widget.h"
 
@@ -76,6 +77,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_train_depot_widgets 
 			NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_D_AUTOREPLACE),
 		EndContainer(),
 		NWidget(NWID_VSCROLLBAR, Colours::Grey, WID_D_V_SCROLL),
+	EndContainer(),
+	NWidget(NWID_SELECTION, Colours::Invalid, WID_D_SHOW_RTS_TRAIN), // OpenTTD RTS
+		NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_D_RTS_TRAIN), SetStringTip(STR_RTS_TRAIN_DEPOT_BUTTON, STR_RTS_TRAIN_DEPOT_BUTTON_TOOLTIP), SetFill(1, 0), SetResize(1, 0),
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 		NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_D_BUILD), SetFill(1, 1), SetResize(1, 0),
@@ -297,6 +301,7 @@ struct DepotWindow : Window {
 		if (type == VehicleType::Train) this->GetWidget<NWidgetCore>(WID_D_MATRIX)->SetMatrixDimension(1, 0 /* auto-scale */);
 		this->GetWidget<NWidgetStacked>(WID_D_SHOW_H_SCROLL)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_HORIZONTAL);
 		this->GetWidget<NWidgetStacked>(WID_D_SHOW_SELL_CHAIN)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_NONE);
+		this->GetWidget<NWidgetStacked>(WID_D_SHOW_RTS_TRAIN)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_NONE); // OpenTTD RTS
 		this->SetupWidgetData(type);
 		this->FinishInitNested(tile);
 
@@ -307,6 +312,7 @@ struct DepotWindow : Window {
 	void Close([[maybe_unused]] int data = 0) override
 	{
 		CloseWindowById(WindowClass::BuildVehicle, this->window_number);
+		CloseWindowById(WindowClass::RtsTrain, this->window_number); // OpenTTD RTS
 		CloseWindowById(GetWindowClassForVehicleType(this->type), VehicleListIdentifier(VehicleListType::Depot, this->type, this->owner, this->GetDestinationIndex()).ToWindowNumber(), false);
 		OrderBackup::Reset(TileIndex(this->window_number));
 		this->Window::Close();
@@ -796,6 +802,7 @@ struct DepotWindow : Window {
 			WID_D_BUILD,
 			WID_D_CLONE,
 			WID_D_RENAME,
+			WID_D_RTS_TRAIN, // OpenTTD RTS
 			WID_D_AUTOREPLACE);
 
 		this->DrawWidgets();
@@ -811,6 +818,10 @@ struct DepotWindow : Window {
 			case WID_D_BUILD: // Build vehicle
 				ResetObjectToPlace();
 				ShowBuildVehicleWindow(TileIndex(this->window_number), this->type);
+				break;
+
+			case WID_D_RTS_TRAIN: // OpenTTD RTS
+				ShowRtsTrainWindow(TileIndex(this->window_number));
 				break;
 
 			case WID_D_CLONE: // Clone button

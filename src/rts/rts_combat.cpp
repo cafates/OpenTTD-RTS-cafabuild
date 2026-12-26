@@ -63,6 +63,7 @@
 #include "rts_ride.h"
 #include "rts_sound.h"
 #include "rts_unit.h"
+#include "rts_train.h"
 #include "rts_vehicle.h"
 #include "rts_ways.h"
 
@@ -83,6 +84,7 @@ static const RtsWeaponInfo _rts_weapons[] = {
 	/* Artillery: the spread is the largest error along each axis, and the last number the shortest range. */
 	{ "howitzer", 28 * RTS_TILE_UNITS,      1,    0, 260,    60,    190,    250,      60,     0,         70,         320,          110, RtsSound::Howitzer, 6 * RTS_TILE_UNITS },
 	{ "sp howitzer", 22 * RTS_TILE_UNITS,   1,    0, 300,    60,    190,    250,      60,     0,         70,         320,          110, RtsSound::Howitzer, 5 * RTS_TILE_UNITS },
+	{ "train howitzer", 28 * RTS_TILE_UNITS, 1,   0, 240,    60,    190,    250,      60,     0,         70,         320,          110, RtsSound::Howitzer, 5 * RTS_TILE_UNITS },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
@@ -268,6 +270,7 @@ uint32_t RtsCombatChecksum(uint32_t hash)
 static bool RtsCanShootVehicle(const Vehicle *v)
 {
 	if (v->type != VehicleType::Train && v->type != VehicleType::Road && v->type != VehicleType::Ship) return false;
+	if (RtsIsArmouredCar(v)) return false; // It is hit like a unit.
 	return !v->vehstatus.Any({VehState::Hidden, VehState::Crashed});
 }
 
@@ -516,7 +519,7 @@ static RtsBulletHit RtsTraceBullet(const Soldier *shooter, int64_t vx, int64_t v
 	/* The nearest soldier on the line, of any side. */
 	for (Soldier *o : Soldier::Iterate()) {
 		if (o == shooter || !o->IsOnMap()) continue;
-		if (o->in_bunker && o->squad == shooter->squad) continue; // Everybody has his own slit.
+		if ((o->in_bunker || o->IsVehicle()) && o->squad == shooter->squad) continue; // Everybody has his own slit, and the guns of a train fire over its other cars.
 		const int64_t px = o->x - sx;
 		const int64_t py = o->y - sy;
 		const int64_t along = (px * vx + py * vy) / 1024;
@@ -615,7 +618,7 @@ static bool RtsFriendInLineOfFire(Owner owner, const Soldier *s, int32_t tx, int
 		if (RtsDistanceSquared(sq->x, sq->y, s->x, s->y) > reach * reach) continue;
 		for (SoldierID id : sq->soldiers) {
 			const Soldier *f = Soldier::Get(id);
-			if (f == s || !f->IsOnMap() || (f->in_bunker && f->squad == s->squad)) continue;
+			if (f == s || !f->IsOnMap() || ((f->in_bunker || f->IsVehicle()) && f->squad == s->squad)) continue; // The guns of a train fire over its other cars.
 			const int64_t px = f->x - s->x;
 			const int64_t py = f->y - s->y;
 			const int64_t along = px * dx + py * dy;
@@ -722,8 +725,7 @@ void RtsExplode(int32_t x, int32_t y, int radius, uint damage, Owner shooter, Ci
 			loss = loss * (100 - RtsCoverMissChance(RtsGetCover(s->x, s->y, x, y).cover)) / 100;
 			RtsAddImpact(RtsEffectType::BloodSpurt, s->x, s->y, 0);
 		}
-		s->hp = static_cast<uint16_t>(s->hp > loss ? s->hp - loss : 0);
-		s->MarkDirty();
+		RtsLoseHp(s, loss);
 	}
 	for (Civilian *c : Civilian::Iterate()) {
 		if (!c->IsVisible()) continue;
@@ -1080,8 +1082,8 @@ void RtsSoldierCombatTick(Squad *sq, Soldier *s)
  */
 void RtsVehicleCombatTick(Squad *sq, Soldier *v)
 {
-	const RtsVehicleInfo &vi = RtsGetVehicleInfo(sq->type);
-	const RtsWeaponInfo &wi = RtsGetWeaponInfo(sq->weapon);
+	const RtsVehicleInfo &vi = RtsGetVehicleInfo(v->type); // Not Squad::type: this may be a car of a train.
+	const RtsWeaponInfo &wi = RtsGetWeaponInfo(vi.weapon);
 	if (v->fire_anim > 0) v->fire_anim--;
 	if (v->cooldown > 0) v->cooldown--;
 	if (v->second_cooldown > 0) v->second_cooldown--;
@@ -1164,18 +1166,26 @@ static void RtsBlowUpVehicle(Squad *sq, const Soldier *v)
 	RtsPlaySound(RtsSound::BigExplosion, v->x, v->y, sq->owner == _local_company);
 	RtsExplode(v->x, v->y, RTS_VEHICLE_BLAST_RADIUS, RTS_VEHICLE_BLAST_DAMAGE, INVALID_OWNER, CivilianID::Invalid(), v);
 	RtsCiviliansHearShot(v->x, v->y, v->x, v->y);
-	if (RtsIsTileWalkable(v->GetTile())) RtsAddWreck(v); // Else it fell from a bridge.
+	if (RtsIsTrainCar(v->type)) {
+		RtsWreckTrain(sq); // The wrecks are the cars themselves.
+	} else if (RtsIsTileWalkable(v->GetTile())) {
+		RtsAddWreck(v); // Else it fell from a bridge.
+	}
 	if (v->type == RtsUnitType::FieldGun) {
 		for (const Point &p : RtsGetGunCrew(v)) RtsAddBody(v->x + p.x, v->y + p.y, v->direction, sq->owner, 0);
 	}
 
-	Squad *passengers = RtsGetPassengers(sq);
-	if (passengers == nullptr) return;
+	std::vector<Squad *> inside;
+	for (Squad *passengers : Squad::Iterate()) {
+		if (passengers->carrier == sq->index) inside.push_back(passengers);
+	}
 	RtsLetPassengersOut(sq);
-	for (SoldierID id : passengers->soldiers) {
-		Soldier *s = Soldier::Get(id);
-		const uint loss = RTS_BAIL_OUT_DAMAGE_MIN + RandomRange(RTS_BAIL_OUT_DAMAGE_MAX - RTS_BAIL_OUT_DAMAGE_MIN + 1);
-		s->hp = static_cast<uint16_t>(s->hp > loss ? s->hp - loss : 0);
+	for (Squad *passengers : inside) {
+		for (SoldierID id : passengers->soldiers) {
+			Soldier *s = Soldier::Get(id);
+			const uint loss = RTS_BAIL_OUT_DAMAGE_MIN + RandomRange(RTS_BAIL_OUT_DAMAGE_MAX - RTS_BAIL_OUT_DAMAGE_MIN + 1);
+			s->hp = static_cast<uint16_t>(s->hp > loss ? s->hp - loss : 0);
+		}
 	}
 }
 

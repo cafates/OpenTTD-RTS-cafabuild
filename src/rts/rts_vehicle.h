@@ -44,6 +44,7 @@ struct RtsVehicleInfo {
 const RtsVehicleInfo &RtsGetVehicleInfo(RtsUnitType type);
 std::optional<RtsUnitType> RtsParseVehicle(std::string_view name);
 uint16_t RtsUnitMaxHp(RtsUnitType type);
+Direction RtsTurnStep(Direction cur, Direction want);
 
 /** Ticks a wreck stays on the map (about 200 seconds). */
 static constexpr uint16_t RTS_WRECK_LIFE = 7400;
@@ -82,6 +83,9 @@ void RtsArtilleryCombatTick(Squad *sq, Soldier *v, bool aimed);
 
 Squad *RtsGetPassengers(const Squad *carrier);
 bool RtsIsCarrierFree(const Squad *carrier, const Squad *for_squad);
+uint RtsGetCarrierPlaces(const Squad *carrier);
+uint RtsGetCarrierCapacity(const Squad *carrier);
+const Soldier *RtsGetCarrierPart(const Squad *carrier, const Squad *passengers);
 void RtsLetPassengersOut(Squad *carrier);
 
 #endif /* RTS_VEHICLE_H */

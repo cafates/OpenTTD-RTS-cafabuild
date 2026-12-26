@@ -43,6 +43,7 @@
 #include "rts_gui.h"
 #include "rts_town.h"
 #include "rts_traffic.h"
+#include "rts_train.h"
 #include "rts_vehicle.h"
 #include "rts_ways.h"
 
@@ -390,6 +391,7 @@ Squad::~Squad()
 
 	/* Nobody disappears with a carrier. */
 	if (this->IsVehicle()) RtsLetPassengersOut(this);
+	if (this->type == RtsUnitType::Train) RtsRemoveTrain(this);
 
 	for (SoldierID id : this->soldiers) {
 		delete Soldier::GetIfValid(id);
@@ -608,7 +610,9 @@ void Squad::GoTo(TileIndex tile)
 	RtsOnSquadOrderChanged(this);
 	this->dest = tile;
 	this->path.clear();
+	this->path_dirs.clear();
 	this->path_pos = 0;
+	this->train_legs = 0;
 	this->state = SquadState::NeedPath;
 	RtsOnSquadOrderChanged(this);
 }
@@ -619,6 +623,7 @@ void Squad::Stop()
 	RtsOnSquadOrderChanged(this);
 	this->state = SquadState::Idle;
 	this->path.clear();
+	this->path_dirs.clear();
 	this->path_pos = 0;
 	this->dest = INVALID_TILE;
 	this->seg_x = this->x;
@@ -831,7 +836,15 @@ void Squad::Tick()
 
 	if (this->state == SquadState::NeedPath && _rts_path_budget > 0 && RtsGetPathWork() - _rts_path_work_start < RTS_PATH_WORK_PER_TICK) {
 		_rts_path_budget--;
-		this->PlanPath();
+		if (this->type == RtsUnitType::Train) {
+			this->PlanTrain();
+		} else {
+			this->PlanPath();
+		}
+	}
+	if (this->type == RtsUnitType::Train) {
+		this->TrainTick();
+		return;
 	}
 
 	if (RtsGetWeaponInfo(this->weapon).IsArtillery()) {
@@ -1122,6 +1135,12 @@ uint32_t RtsSyncChecksum()
 		}
 		mix(sq->seek_ride);
 		mix(sq->rides);
+		if (sq->type == RtsUnitType::Train) {
+			for (uint8_t dir : sq->path_dirs) mix(dir);
+			mix(sq->last_leg);
+			mix(sq->train_legs);
+			mix(sq->stalled);
+		}
 	}
 	for (const Soldier *s : Soldier::Iterate()) {
 		mix(s->index.base());
@@ -1145,6 +1164,8 @@ uint32_t RtsSyncChecksum()
 		mix(s->deploy);
 		mix(s->seat.base());
 		mix(s->seated);
+		mix(s->car.base());
+		mix(to_underlying(s->type));
 	}
 	hash = RtsShellChecksum(RtsWayChecksum(RtsRideChecksum(hash)));
 	return RtsTownChecksum(RtsBuildingChecksum(RtsCivilianChecksum(RtsWreckChecksum(RtsTrenchChecksum(RtsCombatChecksum(hash))))));
@@ -1194,9 +1215,13 @@ void RtsAfterLoad()
 		if (sq->type >= RtsUnitType::End) sq->type = RtsUnitType::Infantry;
 		if (sq->weapon >= RtsWeapon::End) sq->weapon = RtsWeapon::Rifle;
 		/* Vehicles always have the weapon of their kind; its number changed when engineers were added in version 7. */
+		if (RtsIsTrainCar(sq->type)) sq->type = RtsUnitType::Train;
 		if (sq->IsVehicle()) sq->weapon = RtsGetVehicleInfo(sq->type).weapon;
 		sq->full_size = std::max(sq->full_size, static_cast<uint8_t>(sq->soldiers.size()));
-		for (SoldierID id : sq->soldiers) Soldier::Get(id)->type = sq->type;
+		for (SoldierID id : sq->soldiers) {
+			Soldier *s = Soldier::Get(id);
+			if (sq->type != RtsUnitType::Train || !RtsIsTrainCar(s->type)) s->type = sq->type;
+		}
 		if (!IsValidDirection(sq->dig_facing)) sq->dig_facing = Direction::NE;
 		std::erase_if(sq->dig_tiles, [](TileIndex tile) { return tile >= Map::Size(); });
 	}
@@ -1215,6 +1240,7 @@ void RtsAfterLoad()
 		if (!Squad::IsValidID(sq->carrier)) sq->carrier = SquadID::Invalid();
 		for (SoldierID id : sq->soldiers) Soldier::Get(id)->aboard = sq->IsAboard();
 	}
+	RtsTrainsAfterLoad();
 	RtsRideAfterLoad();
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!IsValidDirection(s->turret)) s->turret = s->direction;

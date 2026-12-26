@@ -25,6 +25,7 @@
 #include "../landscape.h"
 #include "../map_func.h"
 #include "../tile_map.h"
+#include "../train.h"
 #include "../viewport_func.h"
 #include "../core/random_func.hpp"
 #include "../timer/timer_game_tick.h"
@@ -34,6 +35,7 @@
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_traffic.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 
@@ -49,6 +51,11 @@ static const RtsVehicleInfo _rts_vehicles[] = {
 	/* The guns have no turret: the whole gun turns, the towed one slowly. */
 	{ "gun",      200,              4,    0,   0,   56,    24,  1,     0,     110,   RtsWeapon::FieldHowitzer, RtsWeapon::End,  false,  0, 12 * 37, 2 },
 	{ "spg",      360,              20,   12,  8,   68,    14,  1,     0,     130,   RtsWeapon::SelfPropelledHowitzer, RtsWeapon::End, false, 0, 2 * 37, 2 },
+	/* The cars of an armoured train add their hit points together. Explosions near them do them no harm, only direct hits. */
+	{ "train",    400,              30,   30,  30,  64,    1,   1,     0,     0,     RtsWeapon::VehicleMg, RtsWeapon::End,      true,   0 },
+	{ "traingun", 250,              30,   30,  30,  64,    1,   12,    0,     130,   RtsWeapon::TrainHowitzer, RtsWeapon::End,  true,   0 },
+	{ "trainmg",  250,              30,   30,  30,  64,    1,   5,     0,     80,    RtsWeapon::VehicleMg, RtsWeapon::VehicleMg, true,  0 },
+	{ "traintroops", 200,           30,   30,  30,  64,    1,   1,     0,     0,     RtsWeapon::End,      RtsWeapon::End,       true,   RTS_MAX_SQUAD_SIZE },
 };
 static_assert(std::size(_rts_vehicles) == to_underlying(RtsUnitType::End));
 
@@ -80,6 +87,7 @@ std::vector<RtsWreck> _rts_wrecks;
 /** A vehicle that is driving in this tick. */
 struct RtsMovingVehicle {
 	SquadID squad; ///< The vehicle.
+	SoldierID part; ///< Its only member, or the car of a train that drives ahead.
 	Owner owner; ///< Its owner.
 	int32_t x; ///< X in RTS units.
 	int32_t y; ///< Y in RTS units.
@@ -110,7 +118,7 @@ const RtsVehicleInfo &RtsGetVehicleInfo(RtsUnitType type)
  */
 std::optional<RtsUnitType> RtsParseVehicle(std::string_view name)
 {
-	for (uint i = 1; i < std::size(_rts_vehicles); i++) {
+	for (uint i = 1; i < to_underlying(RtsUnitType::Train); i++) { // Trains need tracks, see CmdRtsBuyTrain().
 		if (name == _rts_vehicles[i].name) return static_cast<RtsUnitType>(i);
 	}
 	return std::nullopt;
@@ -152,12 +160,22 @@ void RtsCollectMovingVehicles()
 {
 	_rts_moving_vehicles.clear();
 	for (const Squad *sq : Squad::Iterate()) {
+		if (sq->type == RtsUnitType::Train) {
+			for (SoldierID id : sq->soldiers) {
+				const Soldier *s = Soldier::Get(id);
+				const Train *v = Train::GetIfValid(s->car);
+				if (v == nullptr || v->First()->cur_speed == 0 || !v->IsMovingFront() || s->aboard) continue;
+				const Point dir = RtsDirectionVector(v->GetMovingDirection());
+				_rts_moving_vehicles.push_back({ sq->index, id, sq->owner, s->x, s->y, dir.x, dir.y, RtsGetVehicleInfo(s->type).radius, true });
+			}
+			continue;
+		}
 		if (!sq->IsVehicle() || sq->state != SquadState::Moving) continue;
 		int64_t dx, dy;
 		if (!RtsGetHeading(sq, dx, dy)) continue;
 		const int64_t len = std::max<int64_t>(1, RtsIntSqrt(static_cast<uint64_t>(dx * dx + dy * dy)));
 		const RtsVehicleInfo &vi = RtsGetVehicleInfo(sq->type);
-		_rts_moving_vehicles.push_back({ sq->index, sq->owner, sq->x, sq->y, static_cast<int32_t>(dx * 256 / len), static_cast<int32_t>(dy * 256 / len), vi.radius, vi.crushes });
+		_rts_moving_vehicles.push_back({ sq->index, sq->soldiers.front(), sq->owner, sq->x, sq->y, static_cast<int32_t>(dx * 256 / len), static_cast<int32_t>(dy * 256 / len), vi.radius, vi.crushes });
 	}
 }
 
@@ -179,7 +197,7 @@ static bool RtsMustWaitForVehicle(const Squad *sq)
 	if (me == nullptr) return false;
 
 	for (const RtsMovingVehicle &m : _rts_moving_vehicles) {
-		if (&m == me) continue;
+		if (&m == me || !Soldier::IsValidID(m.part) || RtsIsTrainCar(Soldier::Get(m.part)->type)) continue; // For trains see RtsMustWaitForTrain().
 		const int64_t dx = m.x - me->x;
 		const int64_t dy = m.y - me->y;
 		const int64_t gap = me->radius + m.radius + RTS_FOLLOW_GAP;
@@ -199,7 +217,7 @@ static bool RtsMustWaitForVehicle(const Squad *sq)
  * @param want The wanted direction.
  * @return The new direction.
  */
-static Direction RtsTurnStep(Direction cur, Direction want)
+Direction RtsTurnStep(Direction cur, Direction want)
 {
 	const uint diff = (to_underlying(want) - to_underlying(cur)) & 7;
 	if (diff == 0) return cur;
@@ -376,8 +394,8 @@ void RtsVehiclesMeetPeople()
 		/* It may have been destroyed or have waited in this tick. */
 		const Squad *sq = Squad::GetIfValid(m.squad);
 		if (sq == nullptr || sq->soldiers.empty()) continue;
-		const Soldier *v = Soldier::Get(sq->soldiers.front());
-		if (!v->IsAlive() || !v->moving) continue;
+		const Soldier *v = Soldier::GetIfValid(m.part);
+		if (v == nullptr || !v->IsAlive() || !v->moving) continue;
 
 		constexpr int64_t radius2 = static_cast<int64_t>(RTS_CRUSH_RADIUS) * RTS_CRUSH_RADIUS;
 		for (Soldier *s : Soldier::Iterate()) {
@@ -420,8 +438,7 @@ bool RtsHitVehicleUnit(Soldier *v, uint damage, uint penetration, int32_t from_x
 	if (penetration <= armour) return false;
 
 	const uint loss = std::max<uint>(1, (damage * (penetration - armour) + penetration / 2) / penetration);
-	v->hp = static_cast<uint16_t>(v->hp > loss ? v->hp - loss : 0);
-	v->MarkDirty();
+	RtsLoseHp(v, loss);
 	return true;
 }
 
@@ -430,7 +447,7 @@ bool RtsHitVehicleUnit(Soldier *v, uint damage, uint penetration, int32_t from_x
 /* ---------------------------------------------------------------------------------------------- */
 
 /**
- * The squad inside a carrier.
+ * The first squad inside a carrier.
  * @param carrier The carrier.
  * @return The squad, or \c nullptr if it is empty.
  */
@@ -443,37 +460,96 @@ Squad *RtsGetPassengers(const Squad *carrier)
 }
 
 /**
- * Is a carrier empty, and is no other squad on its way to it?
+ * Number of squads a carrier can take: one, or one for every car of a train that carries troops.
+ * @param carrier The carrier.
+ * @return The number, 0 if it is no carrier.
+ */
+uint RtsGetCarrierPlaces(const Squad *carrier)
+{
+	uint places = 0;
+	for (SoldierID id : carrier->soldiers) {
+		if (RtsGetVehicleInfo(Soldier::Get(id)->type).capacity > 0) places++;
+	}
+	return places;
+}
+
+/**
+ * Size of the largest squad that can get into a carrier.
+ * @param carrier The carrier.
+ * @return Number of soldiers, 0 if it is no carrier.
+ */
+uint RtsGetCarrierCapacity(const Squad *carrier)
+{
+	uint capacity = 0;
+	for (SoldierID id : carrier->soldiers) capacity = std::max<uint>(capacity, RtsGetVehicleInfo(Soldier::Get(id)->type).capacity);
+	return capacity;
+}
+
+/**
+ * Which part of a carrier does a squad get into? Every squad has its own car of a train.
+ * @param carrier The carrier.
+ * @param passengers The squad, inside it or on the way.
+ * @return The part of the carrier.
+ */
+const Soldier *RtsGetCarrierPart(const Squad *carrier, const Squad *passengers)
+{
+	const Soldier *part = Soldier::Get(carrier->soldiers.front());
+	if (carrier->type != RtsUnitType::Train) return part;
+	uint place = 0;
+	for (const Squad *sq : Squad::Iterate()) {
+		if (sq->index >= passengers->index) break;
+		if (sq->carrier == carrier->index || sq->board == carrier->index) place++;
+	}
+	for (SoldierID id : carrier->soldiers) {
+		const Soldier *s = Soldier::Get(id);
+		if (RtsGetVehicleInfo(s->type).capacity == 0) continue;
+		part = s;
+		if (place-- == 0) break;
+	}
+	return part;
+}
+
+/**
+ * Is there a free place in a carrier, also when all squads on their way to it are inside?
  * @param carrier The carrier.
  * @param for_squad The squad that wants to get in.
  * @return \c true if the squad can get in.
  */
 bool RtsIsCarrierFree(const Squad *carrier, const Squad *for_squad)
 {
+	uint taken = 0;
 	for (const Squad *sq : Squad::Iterate()) {
 		if (sq == for_squad) continue;
-		if (sq->carrier == carrier->index || sq->board == carrier->index) return false;
+		if (sq->carrier == carrier->index || sq->board == carrier->index) taken++;
 	}
-	return true;
+	return taken < RtsGetCarrierPlaces(carrier);
 }
 
 /**
- * Let the squad out of a carrier: the soldiers come out at the rear.
- * @param carrier The carrier.
+ * A squad gets out of its carrier: the soldiers come out at the rear, or at the side of a car of a train.
+ * @param sq The squad.
+ * @param part The part of the carrier it is in.
  */
-void RtsLetPassengersOut(Squad *carrier)
+static void RtsLetSquadOut(Squad *sq, const Soldier *part)
 {
-	Squad *sq = RtsGetPassengers(carrier);
-	if (sq == nullptr) return;
-
 	sq->carrier = SquadID::Invalid();
-	sq->facing = carrier->facing;
+	sq->facing = part->direction;
 
-	const Point f = RtsDirectionVector(carrier->facing);
-	auto behind = [&](int distance) { return Point{ carrier->x - f.x * distance / 256, carrier->y - f.y * distance / 256 }; };
-	const Point door = behind(RtsGetVehicleInfo(carrier->type).radius);
-	Point centre = behind(RTS_TILE_UNITS * 3 / 4);
-	if (!RtsIsTileWalkable(RtsTileAt(centre.x, centre.y))) centre = { carrier->x, carrier->y };
+	const bool train = RtsIsTrainCar(part->type);
+	auto beside = [part](Direction dir, int distance) {
+		const Point f = RtsDirectionVector(dir);
+		return Point{ part->x + f.x * distance / 256, part->y + f.y * distance / 256 };
+	};
+	Direction out = train ? ChangeDir(part->direction, DirDiff::Right90) : ReverseDir(part->direction);
+	const int distance = train ? RTS_TILE_UNITS : RTS_TILE_UNITS * 3 / 4;
+	Point centre = beside(out, distance);
+	if (train && !RtsIsTileWalkable(RtsTileAt(centre.x, centre.y))) {
+		out = ReverseDir(out);
+		centre = beside(out, distance);
+	}
+	const Point door = beside(out, RtsGetVehicleInfo(part->type).radius);
+	if (!RtsIsTileWalkable(RtsTileAt(centre.x, centre.y))) centre = { part->x, part->y };
+	if (train) sq->facing = out;
 	sq->x = centre.x;
 	sq->y = centre.y;
 	sq->Stop(); // Also restarts the path from here, and looks for cover.
@@ -489,6 +565,19 @@ void RtsLetPassengersOut(Squad *carrier)
 		s->cooldown = static_cast<uint16_t>(RandomRange(wi.reload / 2 + 1));
 		s->UpdateDrawCache();
 	}
+}
+
+/**
+ * Let all squads out of a carrier.
+ * @param carrier The carrier.
+ */
+void RtsLetPassengersOut(Squad *carrier)
+{
+	std::vector<std::pair<Squad *, const Soldier *>> inside;
+	for (Squad *sq : Squad::Iterate()) {
+		if (sq->carrier == carrier->index) inside.emplace_back(sq, RtsGetCarrierPart(carrier, sq));
+	}
+	for (const auto &[sq, part] : inside) RtsLetSquadOut(sq, part);
 }
 
 /** The squad gets into the carrier it was ordered to. */
@@ -523,12 +612,13 @@ void Squad::RideAlong()
 {
 	const Squad *c = Squad::GetIfValid(this->carrier);
 	if (c == nullptr) return;
-	this->x = this->seg_x = c->x;
-	this->y = this->seg_y = c->y;
+	const Soldier *part = RtsGetCarrierPart(c, this);
+	this->x = this->seg_x = part->x;
+	this->y = this->seg_y = part->y;
 	for (SoldierID id : this->soldiers) {
 		Soldier *s = Soldier::Get(id);
-		s->x = c->x;
-		s->y = c->y;
+		s->x = part->x;
+		s->y = part->y;
 	}
 }
 
@@ -544,13 +634,14 @@ void Squad::FollowBoardOrder()
 		return;
 	}
 
-	if (RtsDistanceSquared(this->x, this->y, c->x, c->y) <= static_cast<int64_t>(RTS_BOARD_DISTANCE) * RTS_BOARD_DISTANCE) {
+	const Soldier *part = RtsGetCarrierPart(c, this);
+	if (RtsDistanceSquared(this->x, this->y, part->x, part->y) <= static_cast<int64_t>(RTS_BOARD_DISTANCE) * RTS_BOARD_DISTANCE) {
 		if (this->state != SquadState::Idle) this->Stop();
 		this->board_wait++;
 		bool all = true;
 		for (SoldierID id : this->soldiers) {
 			const Soldier *s = Soldier::Get(id);
-			if (s->IsAlive() && RtsDistanceSquared(s->x, s->y, c->x, c->y) > static_cast<int64_t>(RTS_BOARD_DISTANCE) * RTS_BOARD_DISTANCE) all = false;
+			if (s->IsAlive() && RtsDistanceSquared(s->x, s->y, part->x, part->y) > static_cast<int64_t>(RTS_BOARD_DISTANCE) * RTS_BOARD_DISTANCE) all = false;
 		}
 		if (all || this->board_wait >= RTS_BOARD_PATIENCE) this->GetAboard();
 		return;
@@ -558,7 +649,7 @@ void Squad::FollowBoardOrder()
 
 	this->board_wait = 0;
 	if ((TimerGameTick::counter + this->index.base()) % RTS_BOARD_THINK_INTERVAL != 0) return;
-	const TileIndex goal = c->GetTile();
+	const TileIndex goal = part->GetTile();
 	if (this->state == SquadState::NeedPath || (this->state == SquadState::Moving && goal == this->dest)) return;
 	this->GoTo(goal);
 }

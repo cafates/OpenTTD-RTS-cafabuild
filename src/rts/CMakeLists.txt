@@ -38,6 +38,9 @@ add_files(
     rts_town.h
     rts_traffic.cpp
     rts_traffic.h
+    rts_train.cpp
+    rts_train.h
+    rts_train_gui.cpp
     rts_type.h
     rts_unit.cpp
     rts_unit.h

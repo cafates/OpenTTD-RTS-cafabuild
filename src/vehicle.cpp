@@ -64,6 +64,7 @@
 #include "timer/timer_game_tick.h"
 
 #include "rts/rts_ride.h"
+#include "rts/rts_train.h"
 #include "rts/rts_ways.h"
 
 #include "table/strings.h"
@@ -217,6 +218,7 @@ bool Vehicle::NeedsServicing() const
 	/* Stopped or crashed vehicles will not move, as such making unmovable
 	 * vehicles to go for service is lame. */
 	if (this->vehstatus.Any({VehState::Stopped, VehState::Crashed})) return false;
+	if (RtsIsArmouredCar(this)) return false; // OpenTTD RTS
 
 	/* Are we ready for the next service cycle? */
 	const Company *c = Company::Get(this->owner);
@@ -1333,6 +1335,7 @@ void CheckVehicleBreakdown(Vehicle *v)
 {
 	/* Vehicles in the menu don't break down. */
 	if (_game_mode == GameMode::Menu) return;
+	if (RtsIsArmouredCar(v)) return; // OpenTTD RTS
 
 	/* If both breakdowns and automatic servicing are disabled, we don't decrease reliability or break down. */
 	if (_settings_game.difficulty.vehicle_breakdowns == VehicleBreakdowns::None && _settings_game.order.no_servicing_if_no_breakdowns) return;
@@ -2745,6 +2748,9 @@ void Vehicle::UpdateVisualEffect(bool allow_power_change)
 			SB(visual_effect, VE_TYPE_START, VE_TYPE_COUNT, to_underlying(e->VehInfo<RailVehicleInfo>().engclass) - to_underlying(EngineClass::Steam) + VE_TYPE_STEAM);
 		}
 	}
+
+	/* OpenTTD RTS: only the locomotive of an armoured train steams. */
+	if (RtsIsArmouredCar(this)) visual_effect = RtsGetCarType(this) == RtsUnitType::Train ? VE_TYPE_STEAM << VE_TYPE_START | (VE_OFFSET_CENTRE - 3) << VE_OFFSET_START : 1 << VE_DISABLE_EFFECT;
 
 	this->vcache.cached_vis_effect = visual_effect;
 

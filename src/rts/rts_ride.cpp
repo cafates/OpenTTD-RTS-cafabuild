@@ -32,6 +32,7 @@
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_ride.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 
 #include "../safeguards.h"
@@ -1057,6 +1058,12 @@ bool RtsIsBoarding(const Vehicle *front)
  */
 uint RtsOnVehicleCrash(const Vehicle *front)
 {
+	/* An armoured train that hits another train or falls from a bridge is lost like in a fight. */
+	if (RtsIsArmouredCar(front)) {
+		if (Squad *sq = Squad::GetIfValid(front->rts_squad); sq != nullptr) RtsLoseHp(Soldier::Get(sq->soldiers.front()), UINT16_MAX);
+		return 0;
+	}
+
 	uint killed = 0;
 	for (Squad *sq : Squad::Iterate()) {
 		if (sq->ride_vehicle != front->index || sq->ride_state < RtsRideState::Boarding) continue;
@@ -1086,6 +1093,14 @@ uint RtsOnVehicleCrash(const Vehicle *front)
  */
 void RtsOnVehicleRemoved(const Vehicle *v)
 {
+	/* Only when a whole company disappears: its armoured trains go with it. */
+	if (Squad *sq = Squad::GetIfValid(v->rts_squad); sq != nullptr) {
+		for (SoldierID id : sq->soldiers) {
+			Soldier *s = Soldier::Get(id);
+			if (s->car == v->index) s->car = VehicleID::Invalid();
+		}
+	}
+
 	if (v->rts_troops == 0 && !v->IsPrimaryVehicle()) return;
 	for (Squad *sq : Squad::Iterate()) {
 		if (sq->ride_state < RtsRideState::Boarding) continue;

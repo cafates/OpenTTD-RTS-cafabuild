@@ -53,8 +53,9 @@
  *  - 9: squads riding on trains and road vehicles (new fields), measured times between stations (RTSL chunk).
  *  - 10: damaged and broken roads, tracks and bridges (RTSR chunk), charges (RTSX chunk), engineers who blow them up or repair them (new fields).
  *  - 11: guns (Soldier::deploy) and their shells in the air (RTSA chunk).
+ *  - 12: armoured trains (new fields).
  */
-static constexpr uint16_t RTS_SAVEGAME_VERSION = 11;
+static constexpr uint16_t RTS_SAVEGAME_VERSION = 12;
 
 /** RTS savegame version of the game being loaded; 0 when it has no RTS data. Reset after loading. */
 uint16_t _rts_savegame_version = 0;
@@ -109,6 +110,10 @@ static const SaveLoad _squad_desc[] = {
 	SaveLoad::Variable<VarFileType::U32>("ride_vehicle", SLE_OBJECT_ADDRESS(Squad, ride_vehicle)),
 	SaveLoad::Variable<VarFileType::U16>("ride_wait", SLE_OBJECT_ADDRESS(Squad, ride_wait)),
 	SaveLoad::Variable<VarFileType::U16>("ride_limit", SLE_OBJECT_ADDRESS(Squad, ride_limit)),
+	SaveLoad::Vector<VarFileType::U8>("path_dirs", SLE_OBJECT_ADDRESS(Squad, path_dirs)),
+	SaveLoad::Variable<VarFileType::Bool>("last_leg", SLE_OBJECT_ADDRESS(Squad, last_leg)),
+	SaveLoad::Variable<VarFileType::U8>("train_legs", SLE_OBJECT_ADDRESS(Squad, train_legs)),
+	SaveLoad::Variable<VarFileType::U16>("stalled", SLE_OBJECT_ADDRESS(Squad, stalled)),
 };
 
 /** Description of a soldier within the savegame. */
@@ -133,6 +138,8 @@ static const SaveLoad _soldier_desc[] = {
 	SaveLoad::Variable<VarFileType::U16>("deploy", SLE_OBJECT_ADDRESS(Soldier, deploy)),
 	SaveLoad::Variable<VarFileType::U32>("seat", SLE_OBJECT_ADDRESS(Soldier, seat)),
 	SaveLoad::Variable<VarFileType::Bool>("seated", SLE_OBJECT_ADDRESS(Soldier, seated)),
+	SaveLoad::Variable<VarFileType::U32>("car", SLE_OBJECT_ADDRESS(Soldier, car)),
+	SaveLoad::Variable<VarFileType::U8>("type", SLE_OBJECT_ADDRESS(Soldier, type)),
 };
 
 /** Hit points of the soldier being loaded, from RTS data before version 6, which had 8 bit hit points. */

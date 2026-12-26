@@ -25,6 +25,7 @@
 #include "network/network.h"
 #include "saveload/saveload_type.h"
 #include "timer/timer_game_calendar.h"
+#include "rts/rts_type.h"
 
 const uint TILE_AXIAL_DISTANCE = 192; ///< Logical length of the tile in any DiagDirection used in vehicle movement.
 const uint TILE_CORNER_DISTANCE = 128; ///< Logical length of the tile corner crossing in any non-diagonal direction used in vehicle movement.
@@ -293,6 +294,8 @@ public:
 	uint16_t cargo_cap = 0; ///< total capacity
 	uint16_t refit_cap = 0; ///< Capacity left over from before last refit.
 	uint16_t rts_troops = 0; ///< OpenTTD RTS: number of seats taken by soldiers. Not saved, see RtsRideAfterLoad().
+	SquadID rts_squad = SquadID::Invalid(); ///< OpenTTD RTS: the armoured train this belongs to. Not saved, see RtsTrainsAfterLoad().
+	uint8_t rts_turret = 0; ///< OpenTTD RTS: direction of the turret of a car of an armoured train. Not saved, see RtsTrainsAfterLoad().
 	uint16_t cargo_age_counter = 0; ///< Ticks till cargo is aged next.
 	int8_t trip_occupancy = 0; ///< NOSAVE: Occupancy of vehicle of the current trip (updated after leaving a station).
 

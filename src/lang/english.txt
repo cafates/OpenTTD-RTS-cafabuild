@@ -6168,6 +6168,31 @@ STR_RTS_BUILD_DEMOLISH                                          :{BLACK}Blow up
 STR_RTS_BUILD_DEMOLISH_TOOLTIP                                  :{BLACK}Blow up a road, railway or bridge: click on it and the engineers place a charge there. Also Shift+right click
 STR_RTS_BUILD_REPAIR                                            :{BLACK}Repair
 STR_RTS_BUILD_REPAIR_TOOLTIP                                    :{BLACK}Repair a destroyed road, railway or bridge: click on it. Also right click. Idle engineers repair what is destroyed nearby by themselves
+STR_RTS_TRAIN_NAME                                              :Armoured Train {COMMA}
+STR_RTS_TRAIN_ENGINE                                            :Locomotive
+STR_RTS_TRAIN_ENGINE_TOOLTIP                                    :{BLACK}Every armoured train has one. It drives in the middle, where it is safest
+STR_RTS_TRAIN_GUN                                               :Gun car
+STR_RTS_TRAIN_GUN_TOOLTIP                                       :{BLACK}Howitzer that fires far over hills and houses at enemies your other units see. Only while the train stands. It can't hit anything close
+STR_RTS_TRAIN_MG                                                :Machine gun car
+STR_RTS_TRAIN_MG_TOOLTIP                                        :{BLACK}Two machine guns against infantry and light vehicles close to the train. They also fire while it drives
+STR_RTS_TRAIN_TROOPS                                            :Troop car
+STR_RTS_TRAIN_TROOPS_TOOLTIP                                    :{BLACK}Carries one squad. Right click on the train to get in, U to get out
+STR_RTS_TRAIN_CAPTION                                           :{WHITE}Armoured train
+STR_RTS_TRAIN_PREVIEW_TOOLTIP                                   :{BLACK}Your train. Click on a car to take it out
+STR_RTS_TRAIN_ADD                                               :{BLACK}+ {STRING} ({CURRENCY_LONG})
+STR_RTS_TRAIN_CARS                                              :{BLACK}Cars: {GOLD}{COMMA} of {COMMA}
+STR_RTS_TRAIN_HP                                                :{BLACK}Strength of the whole train: {GOLD}{COMMA}
+STR_RTS_TRAIN_UPKEEP                                            :{BLACK}Upkeep: {GOLD}{CURRENCY_LONG} a minute
+STR_RTS_TRAIN_LENGTH                                            :{BLACK}Length: {GOLD}{COMMA} tile{P "" s}
+STR_RTS_TRAIN_BUY                                               :{BLACK}Buy for {CURRENCY_LONG}
+STR_RTS_TRAIN_BUY_TOOLTIP                                       :{BLACK}Buy the train. It leaves the depot by itself and then waits for orders: select it and right click on a track
+STR_RTS_TRAIN_DEPOT_BUTTON                                      :{BLACK}Armoured train
+STR_RTS_TRAIN_DEPOT_BUTTON_TOOLTIP                              :{BLACK}Assemble and buy an armoured train
+STR_ERROR_RTS_CAN_T_BUY_TRAIN                                   :{WHITE}Can't buy an armoured train...
+STR_ERROR_RTS_TRAIN_NO_CARS                                     :add at least one car
+STR_ERROR_RTS_TRAIN_WRONG_TRACK                                 :no locomotive can drive on these tracks
+STR_ERROR_RTS_TRAIN_NO_TRACK                                    :there is not enough track outside the depot for the whole train
+STR_ERROR_RTS_TRAIN_OTHER_ORDERS                                :... an armoured train gets its orders on the map: select it and right click on a track
 STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Can't build here...
 STR_ERROR_RTS_NOT_ENGINEERS                                     :only engineers can do this
 STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :this must be near one of your towns

@@ -51,6 +51,7 @@
 #include "rts_sound.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
+#include "rts_train.h"
 #include "rts_ways.h"
 
 #include "table/strings.h"
@@ -303,6 +304,8 @@ static void RtsDestroyTraffic(const std::vector<TileIndex> &tiles)
 	for (TileIndex tile : tiles) {
 		for (Vehicle *v : VehiclesOnTile(tile)) {
 			if (v->type != VehicleType::Train && v->type != VehicleType::Road) continue;
+			/* The armour of a train stands a crater below it, but nothing helps when a bridge falls down. */
+			if (RtsIsArmouredCar(v) && !IsTileType(tile, TileType::TunnelBridge)) continue;
 			if (v->First()->IsFrontEngine() && !v->First()->vehstatus.Test(VehState::Crashed)) fronts.push_back(v->First()->index);
 			if (v->type == VehicleType::Train ? Train::From(v)->track == Track::Wormhole : RoadVehicle::From(v)->state == RVSB_WORMHOLE) falling.push_back(v->index);
 		}
@@ -333,12 +336,12 @@ static void RtsDropUnits(TileIndex way, Owner breaker)
 
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!s->IsOnMap() || !on_deck(s->GetTile())) continue;
-		s->hp = 0;
+		RtsLoseHp(s, s->hp);
 		if (!s->IsVehicle()) continue;
-		const Squad *carrier = Squad::GetIfValid(s->squad);
-		const Squad *passengers = carrier == nullptr ? nullptr : RtsGetPassengers(carrier);
-		if (passengers == nullptr) continue;
-		for (SoldierID id : passengers->soldiers) Soldier::Get(id)->hp = 0;
+		for (const Squad *passengers : Squad::Iterate()) {
+			if (passengers->carrier != s->squad) continue;
+			for (SoldierID id : passengers->soldiers) Soldier::Get(id)->hp = 0;
+		}
 	}
 	for (Civilian *c : Civilian::Iterate()) {
 		if (c->IsVisible() && on_deck(c->GetTile())) RtsHitCivilian(c, RTS_CIVILIAN_HP, breaker, false, c->x, c->y);
@@ -526,10 +529,13 @@ static void RtsExplodeCharge(const RtsCharge &charge)
 	RtsAddImpact(RtsEffectType::BigExplosion, charge.x, charge.y, 0);
 	RtsPlaySound(RtsSound::BigExplosion, charge.x, charge.y, charge.owner == _local_company);
 	RtsExplode(charge.x, charge.y, RTS_CHARGE_BLAST_RADIUS, RTS_CHARGE_BLAST_DAMAGE, charge.owner, CivilianID::Invalid(), nullptr);
+	std::vector<SquadID> trains;
 	for (Soldier *s : Soldier::Iterate()) {
 		if (!s->IsVehicle() || !s->IsOnMap() || RtsDistanceSquared(s->x, s->y, charge.x, charge.y) > RTS_CHARGE_VEHICLE_RADIUS * RTS_CHARGE_VEHICLE_RADIUS) continue;
-		s->hp = static_cast<uint16_t>(s->hp > RTS_CHARGE_VEHICLE_DAMAGE ? s->hp - RTS_CHARGE_VEHICLE_DAMAGE : 0);
-		s->MarkDirty();
+		/* Many cars of a train may be near, but it is one unit. */
+		if (RtsIsTrainCar(s->type) && std::ranges::find(trains, s->squad) != trains.end()) continue;
+		if (RtsIsTrainCar(s->type)) trains.push_back(s->squad);
+		RtsLoseHp(s, RTS_CHARGE_VEHICLE_DAMAGE);
 	}
 	RtsCiviliansHearShot(charge.x, charge.y, charge.x, charge.y);
 	if (RtsGetWayTile(charge.tile) == charge.tile) RtsDamageWay(charge.tile, RtsGetWayHitPoints(charge.tile), charge.owner, true);

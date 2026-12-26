@@ -42,22 +42,24 @@ Sprite order inside rts.grf (must match src/rts/rts_sprites.h):
     557 .. 1100   civilians: 4 bodies (man with a hat, woman, man with a cap, woman with a headscarf) x 8 directions
                   x 17 frames (0 = standing, 1-8 = walking, 9-16 = running in panic)
     1101 .. 1356  falling civilians: 4 bodies x 8 directions x 2 ways x 4 frames, like the soldiers
-    1357 .. 1396  hulls of vehicles: 5 kinds (tank, armoured car, armoured personnel carrier, towed gun, self-propelled gun)
+    1357 .. 1428  hulls of vehicles: 9 kinds (tank, armoured car, armoured personnel carrier, towed gun, self-propelled gun,
+                  and of the armoured train: locomotive, gun car, machine gun car, troop car)
                   x 8 directions; the guns are complete, on the way
-    1397 .. 1436  turrets of the same vehicles, drawn on top of the hull; the guns are complete again, ready to fire
-    1437 .. 1476  burnt out wrecks of the same vehicles
-    1477          selection ring of vehicles
-    1478          flag in the centre of a town
-    1479 .. 1490  buildings: 4 kinds (barracks, workshop, depot, pillbox)
+    1429 .. 1500  turrets of the same vehicles, drawn on top of the hull; the guns are complete again, ready to fire;
+                  empty for the locomotive and the troop car
+    1501 .. 1572  burnt out wrecks of the same vehicles
+    1573          selection ring of vehicles
+    1574          flag in the centre of a town
+    1575 .. 1586  buildings: 4 kinds (barracks, workshop, depot, pillbox)
                   x 3 stages (foundation, walls, finished), anchored at the northern corner
-    1491 .. 1500  icons above the units: 5 weapons of infantry, 5 kinds of vehicles; drawn in the size of the interface
-    1501 .. 1502  what a squad rides on, right of its icon: train, road vehicle
-    1503 .. 1516  explosion of a shell (14 frames)
-    1517 .. 1536  explosion of a vehicle (20 frames)
-    1537 .. 1544  smoke of a wreck (8 frames)
-    1545 .. 1550  fire on a wreck (6 frames, a loop)
-    1551 .. 1556  flash and smoke of the gun of a vehicle (6 frames)
-    1557 .. 1561  burnt earth: 3 variants for shells, 2 for vehicles
+    1587 .. 1597  icons above the units: 5 weapons of infantry, 5 kinds of vehicles, armoured train; drawn in the size of the interface
+    1598 .. 1599  what a squad rides on, right of its icon: train, road vehicle
+    1600 .. 1613  explosion of a shell (14 frames)
+    1614 .. 1633  explosion of a vehicle (20 frames)
+    1634 .. 1641  smoke of a wreck (8 frames)
+    1642 .. 1647  fire on a wreck (6 frames, a loop)
+    1648 .. 1653  flash and smoke of the gun of a vehicle (6 frames)
+    1654 .. 1658  burnt earth: 3 variants for shells, 2 for vehicles
 
 Civilians wear clothes in the company colour range too: the game recolours them
 with a different quiet colour for each civilian.

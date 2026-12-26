@@ -30,6 +30,7 @@
 #include "rts_gui.h"
 #include "rts_pathfind.h"
 #include "rts_town.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 #include "rts_ways.h"
@@ -145,6 +146,37 @@ static bool ConRtsSpawn(std::span<std::string_view> argv)
 		return true;
 	}
 	return RtsConsoleSpawn(argv, false);
+}
+
+/**
+ * Buy an armoured train for the local company, like in the window of the depot.
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConRtsTrain(std::span<std::string_view> argv)
+{
+	if (argv.empty()) {
+		IConsolePrint(CC_HELP, "Buy an armoured train in one of your rail depots. Usage: 'rts_train <tile x> <tile y> <car> [<car>...]'. Cars: gun, mg, troops.");
+		return true;
+	}
+	if (argv.size() < 4 || argv.size() > 3 + RTS_MAX_TRAIN_CARS) return false;
+
+	const TileIndex depot = ParseConsoleTile(argv[1], argv[2]);
+	if (depot == INVALID_TILE) return true;
+	std::vector<RtsUnitType> cars;
+	for (std::string_view arg : argv.subspan(3)) {
+		if (arg == "gun") {
+			cars.push_back(RtsUnitType::TrainGun);
+		} else if (arg == "mg") {
+			cars.push_back(RtsUnitType::TrainMg);
+		} else if (arg == "troops") {
+			cars.push_back(RtsUnitType::TrainTroops);
+		} else {
+			IConsolePrint(CC_ERROR, "Unknown car '{}'. Cars: gun, mg, troops.", arg);
+			return true;
+		}
+	}
+	Command<Commands::RtsBuyTrain>::Post(STR_ERROR_RTS_CAN_T_BUY_TRAIN, depot, RtsPackCars(cars));
+	return true;
 }
 
 /**
@@ -328,6 +360,7 @@ static bool ConRtsInfo(std::span<std::string_view> argv)
 		TileIndex tile = sq->GetTile();
 		uint hp = 0;
 		for (SoldierID id : sq->soldiers) hp += Soldier::Get(id)->hp;
+		if (sq->type == RtsUnitType::Train) hp = Soldier::Get(sq->soldiers.front())->hp; // One for all cars.
 		std::string owner = RtsGetOwnerText(sq->owner);
 		std::string fire;
 		if (sq->IsAboard()) fire = fmt::format(", inside {}", sq->carrier);
@@ -650,6 +683,7 @@ void RtsRegisterConsoleCommands()
 {
 	IConsole::CmdRegister("rts_version", ConRtsVersion);
 	IConsole::CmdRegister("rts_spawn", ConRtsSpawn);
+	IConsole::CmdRegister("rts_train", ConRtsTrain);
 	IConsole::CmdRegister("rts_enemy", ConRtsEnemy);
 	IConsole::CmdRegister("rts_attack", ConRtsAttack);
 	IConsole::CmdRegister("rts_move", ConRtsMove);

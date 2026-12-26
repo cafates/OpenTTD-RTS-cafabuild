@@ -6429,6 +6429,31 @@ STR_RTS_BUILD_DEMOLISH                                          :{BLACK}Взор
 STR_RTS_BUILD_DEMOLISH_TOOLTIP                                  :{BLACK}Взорвать дорогу, рельсы или мост: нажмите на них, и инженеры заложат там взрывчатку. Можно и Shift + правая кнопка мыши
 STR_RTS_BUILD_REPAIR                                            :{BLACK}Починить
 STR_RTS_BUILD_REPAIR_TOOLTIP                                    :{BLACK}Починить разрушенную дорогу, рельсы или мост: нажмите на них. Можно и просто правой кнопкой мыши. Свободные инженеры сами чинят то, что разрушено рядом
+STR_RTS_TRAIN_NAME                                              :Бронепоезд {COMMA}
+STR_RTS_TRAIN_ENGINE                                            :Паровоз
+STR_RTS_TRAIN_ENGINE_TOOLTIP                                    :{BLACK}Есть в каждом бронепоезде. Едет в середине, где безопаснее всего
+STR_RTS_TRAIN_GUN                                               :Орудийный вагон
+STR_RTS_TRAIN_GUN_TOOLTIP                                       :{BLACK}Гаубица, которая бьёт далеко навесом, через дома и холмы, по врагам, которых видят ваши отряды. Стреляет, только когда поезд стоит. Вблизи бесполезна
+STR_RTS_TRAIN_MG                                                :Пулемётный вагон
+STR_RTS_TRAIN_MG_TOOLTIP                                        :{BLACK}Два пулемёта против пехоты и лёгкой техники рядом с поездом. Стреляют и на ходу
+STR_RTS_TRAIN_TROOPS                                            :Десантный вагон
+STR_RTS_TRAIN_TROOPS_TOOLTIP                                    :{BLACK}Везёт один отряд. Посадка: правой кнопкой по поезду. Высадка: клавиша U
+STR_RTS_TRAIN_CAPTION                                           :{WHITE}Бронепоезд
+STR_RTS_TRAIN_PREVIEW_TOOLTIP                                   :{BLACK}Ваш поезд. Нажмите на вагон, чтобы убрать его
+STR_RTS_TRAIN_ADD                                               :{BLACK}+ {STRING} ({CURRENCY_LONG})
+STR_RTS_TRAIN_CARS                                              :{BLACK}Вагонов: {GOLD}{COMMA} из {COMMA}
+STR_RTS_TRAIN_HP                                                :{BLACK}Прочность всего поезда: {GOLD}{COMMA}
+STR_RTS_TRAIN_UPKEEP                                            :{BLACK}Содержание: {GOLD}{CURRENCY_LONG} в минуту
+STR_RTS_TRAIN_LENGTH                                            :{BLACK}Длина: {GOLD}{COMMA} клет{P ка ки ок}
+STR_RTS_TRAIN_BUY                                               :{BLACK}Купить за {CURRENCY_LONG}
+STR_RTS_TRAIN_BUY_TOOLTIP                                       :{BLACK}Купить поезд. Он сам выедет из депо и будет ждать приказа: выделите его и нажмите правой кнопкой на рельсы
+STR_RTS_TRAIN_DEPOT_BUTTON                                      :{BLACK}Бронепоезд
+STR_RTS_TRAIN_DEPOT_BUTTON_TOOLTIP                              :{BLACK}Собрать и купить бронепоезд
+STR_ERROR_RTS_CAN_T_BUY_TRAIN                                   :{WHITE}Не удалось купить бронепоезд...
+STR_ERROR_RTS_TRAIN_NO_CARS                                     :добавьте хотя бы один вагон
+STR_ERROR_RTS_TRAIN_WRONG_TRACK                                 :для таких рельсов нет подходящего локомотива
+STR_ERROR_RTS_TRAIN_NO_TRACK                                    :перед депо не хватает рельсов на весь поезд
+STR_ERROR_RTS_TRAIN_OTHER_ORDERS                                :... бронепоезд слушается приказов на карте: выделите его и нажмите правой кнопкой на рельсы
 STR_ERROR_RTS_CAN_T_BUILD                                       :{WHITE}Здесь нельзя построить...
 STR_ERROR_RTS_NOT_ENGINEERS                                     :это умеют только инженеры
 STR_ERROR_RTS_NOT_NEAR_OWN_TOWN                                 :такое строится только рядом со своим городом

@@ -56,6 +56,7 @@
 #include "rts_civilian.h"
 #include "rts_combat.h"
 #include "rts_town.h"
+#include "rts_train.h"
 #include "rts_unit.h"
 #include "rts_vehicle.h"
 #include "rts_ways.h"
@@ -419,6 +420,13 @@ static void RtsAddVehicleToViewport(const Soldier *v, const Squad *sq)
 	const Point base = RemapCoords(wx, wy, v->z);
 	const Point shift = { v->screen.x - base.x, v->screen.y - base.y };
 
+	/* The cars of a train are drawn by OpenTTD, see RtsGetCarImage(). Only the ring is missing, flat on the ground. */
+	if (RtsIsTrainCar(v->type)) {
+		static const SpriteBounds ring_bounds{{-3, -3, -1}, {6, 6, 1}, {3, 3, 1}};
+		if (RtsIsOwnSquad(sq) && RtsIsSquadSelected(sq->index)) AddSortableSpriteToDrawShifted(SPR_RTS_VEHICLE_RING, PAL_NONE, wx, wy, v->z, ring_bounds, shift);
+		return;
+	}
+
 	/* A gun has two pictures instead of a hull and a turret: on the way, and ready to fire. */
 	const uint deploy_ticks = RtsGetVehicleInfo(v->type).deploy_ticks;
 	if (deploy_ticks > 0) {
@@ -665,9 +673,10 @@ static void RtsDrawHealthBars(const Viewport &vp)
 
 	const int height = std::max(1, UnScaleByZoom(RTS_ZB, vp.zoom));
 	for (const Soldier *s : Soldier::Iterate()) {
-		const uint max_hp = RtsUnitMaxHp(s->type);
+		if (RtsIsTrainCar(s->type) && s->type != RtsUnitType::Train) continue; // The bar of the whole train is above the locomotive.
+		const uint max_hp = RtsGetMaxHp(s);
 		if (s->hp >= max_hp || !s->IsOnMap() || s->in_bunker) continue;
-		const int width = UnScaleByZoom((s->IsVehicle() ? 18 : 8) * RTS_ZB, vp.zoom);
+		const int width = UnScaleByZoom((s->type == RtsUnitType::Train ? 30 : (s->IsVehicle() ? 18 : 8)) * RTS_ZB, vp.zoom);
 		const int above = (s->IsVehicle() ? 21 : 14) * RTS_ZB;
 		const Point &pt = s->screen;
 		if (pt.x < vp.virtual_left - 8 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 8 * RTS_ZB ||
@@ -813,7 +822,7 @@ static void RtsDrawPassengers(const Viewport &vp)
 			if (!sq->IsAboard()) continue;
 			const Squad *c = Squad::GetIfValid(sq->carrier);
 			if (c == nullptr || c->soldiers.empty()) continue;
-			pt = Soldier::Get(c->soldiers.front())->screen;
+			pt = RtsGetCarrierPart(c, sq)->screen;
 		}
 		if (pt.x < vp.virtual_left - 24 * RTS_ZB || pt.x > vp.virtual_left + vp.virtual_width + 24 * RTS_ZB ||
 				pt.y < vp.virtual_top || pt.y - 32 * RTS_ZB > vp.virtual_top + vp.virtual_height) continue;
@@ -1205,10 +1214,12 @@ static bool RtsOrderCarrier(const Squad *carrier, const std::vector<SquadID> &sq
 		const Squad *sq = Squad::Get(id);
 		if (!sq->IsVehicle()) {
 			infantry.push_back(sq);
-		} else if (sq != carrier && RtsGetVehicleInfo(sq->type).capacity > 0 && RtsIsCarrierFree(sq, nullptr)) {
+		} else if (sq != carrier && RtsIsCarrierFree(sq, nullptr)) {
 			carriers.push_back(sq);
 		}
 	}
+	/* A train can take several squads. */
+	for (uint place = 1; place < RtsGetCarrierPlaces(carrier); place++) carriers.insert(carriers.begin(), carrier);
 
 	if (infantry.empty()) {
 		if (squads.size() != 1 || squads.front() != carrier->index || RtsGetPassengers(carrier) == nullptr) return false;
@@ -1267,7 +1278,7 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 
 	/* Clicked on an own carrier: get in or out. */
 	const Soldier *own = RtsFindSoldierAt(vp, x, y, false);
-	if (own != nullptr && RtsGetVehicleInfo(own->type).capacity > 0 && RtsOrderCarrier(Squad::Get(own->squad), squads)) return;
+	if (own != nullptr && RtsGetCarrierPlaces(Squad::Get(own->squad)) > 0 && RtsOrderCarrier(Squad::Get(own->squad), squads)) return;
 
 	/* Clicked on an enemy: attack his squad. */
 	const Soldier *enemy = RtsFindSoldierAt(vp, x, y, true);
@@ -1344,7 +1355,8 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 	}
 
 	for (size_t i = 0; i < squads.size(); i++) {
-		TileIndex dest = i < dests.size() ? dests[i] : target;
+		/* A train goes to the tracks next to the click, the others may stand on free tiles around it. */
+		TileIndex dest = i < dests.size() && Squad::Get(squads[i])->type != RtsUnitType::Train ? dests[i] : target;
 		Command<Commands::RtsMoveSquad>::Post(STR_ERROR_RTS_CAN_T_MOVE_SQUAD, squads[i], dest, _ctrl_pressed);
 	}
 }
@@ -1364,7 +1376,7 @@ EventState RtsHandleKeypress(uint16_t keycode)
 		const Squad *sq = Squad::GetIfValid(id);
 		if (!RtsIsOwnSquad(sq)) continue;
 		if (keycode == 'U') {
-			if (!sq->IsInBunker() && !sq->IsRiding() && (RtsGetVehicleInfo(sq->type).capacity == 0 || RtsGetPassengers(sq) == nullptr)) continue;
+			if (!sq->IsInBunker() && !sq->IsRiding() && RtsGetPassengers(sq) == nullptr) continue;
 			Command<Commands::RtsUnload>::Post(STR_ERROR_RTS_CAN_T_UNLOAD, id);
 			any = true;
 			continue;
