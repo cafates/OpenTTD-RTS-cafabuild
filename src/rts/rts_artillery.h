@@ -22,6 +22,7 @@
 #include "rts_type.h"
 #include "../company_type.h"
 #include "../tile_type.h"
+#include "../core/geometry_type.hpp"
 
 struct RtsWeaponInfo;
 
@@ -44,6 +45,7 @@ struct RtsShell {
 /** The shells in the air, in the order they were fired. */
 extern std::vector<RtsShell> _rts_shells;
 
+Point RtsGetSquadMiddle(const Squad *sq);
 bool RtsIsPointSeen(Owner owner, int32_t x, int32_t y);
 bool RtsIsSquadSeen(Owner owner, const Squad *target);
 bool RtsIsInArtilleryRange(int32_t gun_x, int32_t gun_y, int32_t x, int32_t y, const RtsWeaponInfo &wi);

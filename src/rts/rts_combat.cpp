@@ -81,8 +81,8 @@ static const RtsWeaponInfo _rts_weapons[] = {
 	{ "tank gun", 10 * RTS_TILE_UNITS,      1,    0, 200,    60,    170,    230,      60,   260,        100,         208,          100, RtsSound::TankGun },
 	{ "vehicle mg", 8 * RTS_TILE_UNITS,    10,    3,  45,    30,      5,      8,     140,   350,         12,           0,            0, RtsSound::MachineGun },
 	/* Artillery: the spread is the largest error along each axis, and the last number the shortest range. */
-	{ "howitzer", 28 * RTS_TILE_UNITS,      1,    0, 260,    60,    190,    250,      60,     0,         70,         320,          110, RtsSound::Howitzer, 6 * RTS_TILE_UNITS },
-	{ "sp howitzer", 22 * RTS_TILE_UNITS,   1,    0, 300,    60,    190,    250,      60,     0,         70,         320,          110, RtsSound::Howitzer, 5 * RTS_TILE_UNITS },
+	{ "howitzer", 28 * RTS_TILE_UNITS,      1,    0, 260,    60,    190,    250,     110,     0,         70,         300,           85, RtsSound::Howitzer, 6 * RTS_TILE_UNITS },
+	{ "sp howitzer", 22 * RTS_TILE_UNITS,   1,    0, 300,    60,    190,    250,     110,     0,         70,         300,           85, RtsSound::Howitzer, 5 * RTS_TILE_UNITS },
 };
 static_assert(std::size(_rts_weapons) == to_underlying(RtsWeapon::End));
 
