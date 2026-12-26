@@ -263,7 +263,7 @@ CommandCost CmdRtsFireAt(DoCommandFlags flags, SquadID squad_id, CivilianID civ_
 		if (!RtsCanHurtBuilding(sq, b)) return CommandCost(STR_ERROR_RTS_ARMOUR_TOO_THICK);
 		house = b->tile;
 	} else if (const TileIndex way = RtsGetWayTile(tile); way != INVALID_TILE) {
-		if (!RtsGetWeaponInfo(sq->weapon).IsExplosive()) return CommandCost(STR_ERROR_RTS_NEEDS_EXPLOSIVES);
+		if (!RtsGetHeavyWeapon(sq).IsExplosive()) return CommandCost(STR_ERROR_RTS_NEEDS_EXPLOSIVES);
 		if (RtsIsWayBroken(way)) return CommandCost(STR_ERROR_RTS_BROKEN_ALREADY);
 		house = way;
 	} else {

@@ -165,8 +165,8 @@ void RtsUpdateArtilleryRanges()
 	std::vector<RtsShownRange> ranges;
 	for (const Squad *sq : Squad::Iterate()) {
 		/* Not while they drive: the whole screen would have to be redrawn all the time. */
-		if (sq->owner != _local_company || sq->state != SquadState::Idle || !RtsGetWeaponInfo(sq->weapon).IsArtillery() || !RtsIsSquadSelected(sq->index)) continue;
-		ranges.push_back({ sq->x, sq->y, sq->weapon });
+		if (sq->owner != _local_company || sq->state != SquadState::Idle || !RtsIsSquadSelected(sq->index) || !RtsGetHeavyWeapon(sq).IsArtillery()) continue;
+		ranges.push_back({ sq->x, sq->y, sq->type == RtsUnitType::Train ? RtsWeapon::TrainHowitzer : sq->weapon });
 	}
 	if (ranges == _rts_shown_ranges) return;
 	_rts_shown_ranges = std::move(ranges);
@@ -205,9 +205,9 @@ void RtsExplainArtilleryOrder(int32_t x, int32_t y, const Squad *target, const s
 	bool all_too_close = true;
 	for (SquadID id : squads) {
 		const Squad *sq = Squad::GetIfValid(id);
-		if (sq == nullptr || !RtsGetWeaponInfo(sq->weapon).IsArtillery()) continue;
+		if (sq == nullptr || !RtsGetHeavyWeapon(sq).IsArtillery()) continue;
 		any = true;
-		const int64_t min_range = RtsGetWeaponInfo(sq->weapon).min_range;
+		const int64_t min_range = RtsGetHeavyWeapon(sq).min_range;
 		if (RtsDistanceSquared(sq->x, sq->y, x, y) >= min_range * min_range) all_too_close = false;
 	}
 	if (!any) return;

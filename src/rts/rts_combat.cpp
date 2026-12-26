@@ -464,7 +464,23 @@ static bool RtsCanHurt(const RtsWeaponInfo &wi, RtsUnitType type)
 bool RtsCanHurtUnit(const Squad *sq, RtsUnitType type)
 {
 	/* The second weapon of a vehicle is never stronger than the main one. */
-	return RtsCanHurt(RtsGetWeaponInfo(sq->weapon), type);
+	return RtsCanHurt(RtsGetHeavyWeapon(sq), type);
+}
+
+/**
+ * Get the strongest weapon of a squad: what it can carry out orders to shoot with.
+ * Only trains have a different one than Squad::weapon, if they have guns.
+ * @param sq The squad.
+ * @return The weapon.
+ */
+const RtsWeaponInfo &RtsGetHeavyWeapon(const Squad *sq)
+{
+	if (sq->type == RtsUnitType::Train) {
+		for (SoldierID id : sq->soldiers) {
+			if (Soldier::Get(id)->type == RtsUnitType::TrainGun) return RtsGetWeaponInfo(RtsWeapon::TrainHowitzer);
+		}
+	}
+	return RtsGetWeaponInfo(sq->weapon);
 }
 
 /**

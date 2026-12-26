@@ -630,7 +630,7 @@ void RtsDamageBuilding(TileIndex tile, uint damage, uint penetration)
 bool RtsCanHurtBuilding(const Squad *sq, const RtsBuilding *b)
 {
 	const uint armour = b->IsFinished() ? b->GetInfo().armour : b->GetInfo().armour / 2;
-	return RtsGetWeaponInfo(sq->weapon).penetration > armour;
+	return RtsGetHeavyWeapon(sq).penetration > armour;
 }
 
 /**

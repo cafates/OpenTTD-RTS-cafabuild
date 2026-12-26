@@ -1319,7 +1319,7 @@ static void RtsOrderSelectedSquads(const Viewport &vp, int x, int y)
 		TileIndex house = civ == nullptr ? RtsFindHouseAt(vp, x, y) : INVALID_TILE;
 		if (civ == nullptr && (house == INVALID_TILE || (way != INVALID_TILE && RtsIsBridgeWay(way))) && way != INVALID_TILE) {
 			/* Squads without explosives do nothing. When nobody has any, the player is told why. */
-			auto has_explosives = [](SquadID id) { return RtsGetWeaponInfo(Squad::Get(id)->weapon).IsExplosive(); };
+			auto has_explosives = [](SquadID id) { return RtsGetHeavyWeapon(Squad::Get(id)).IsExplosive(); };
 			if (std::ranges::any_of(squads, has_explosives)) std::erase_if(squads, [&](SquadID id) { return !has_explosives(id); });
 			house = way;
 		}
